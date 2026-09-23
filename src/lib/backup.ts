@@ -11,7 +11,18 @@ import { toast } from "./toast";
 const PREFIX = "aurora-";
 const LAST_BACKUP_KEY = KEYS.lastBackup.key;
 const BACKUP_SNOOZE_KEY = KEYS.backupSnooze.key;
-const WEEK_MS = 7 * 86_400_000;
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+const YEAR_MS = 365 * DAY_MS;
+/**
+ * 备份提醒节奏（按平台区分，用户确认于 2026-09）：
+ * - 网页版 7 天：localStorage 脆弱，清站点数据即「失忆」，勤提醒是安全网；
+ * - App 每年一次：数据文件本身已被时间机器 / iCloud 持续备份，
+ *   应用内导出只是额外的异地副本，按用户要求不频繁打扰。
+ * 导出动作本身只是写一个小 JSON 文件，与性能无关。
+ */
+export const REMIND_INTERVAL_MS = isTauri ? YEAR_MS : WEEK_MS;
+export const REMIND_INTERVAL_LABEL = isTauri ? "一年" : "7 天";
 
 function markBackedUp() {
   safeWrite(LAST_BACKUP_KEY, String(Date.now()));
@@ -43,14 +54,14 @@ export function hasRealData() {
   return false;
 }
 
-/** 是否该弹备份提醒：7 天内没备份过（或从没备份但有数据）且最近没被暂停 */
+/** 是否该弹备份提醒：超过提醒间隔没备份过（或从没备份但有数据）且最近没被暂停 */
 export function shouldRemindBackup(): boolean {
   try {
     const snoozedAt = kv.get(BACKUP_SNOOZE_KEY);
-    if (snoozedAt && Date.now() - Number(snoozedAt) < WEEK_MS) return false;
+    if (snoozedAt && Date.now() - Number(snoozedAt) < REMIND_INTERVAL_MS) return false;
     const last = kv.get(LAST_BACKUP_KEY);
     if (!last) return hasRealData();
-    return Date.now() - Number(last) > WEEK_MS;
+    return Date.now() - Number(last) > REMIND_INTERVAL_MS;
   } catch {
     return false;
   }
