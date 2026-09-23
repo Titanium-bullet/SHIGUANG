@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { daysBetween, useLab, type Todo } from "../../lib/lab";
 import { todayKey, useHabits, type Habit } from "../../lib/habits";
 import { keyToDate } from "../../lib/time";
+import { KEYS } from "../../lib/keys";
 import { useToday } from "../../hooks/useToday";
 import { levelOf } from "../../lib/levels";
 import { uid, usePersisted } from "../../lib/storage";
@@ -125,7 +126,7 @@ export default function CalendarBoard() {
   const { log , defs } = useHabits();
   const { todos, toggleTodo } = useLab();
   const [events, setEvents] = usePersisted<Record<string, CalEvent[]>>(
-    "aurora-cal-v1",
+    KEYS.cal.key,
     {}
   );
 

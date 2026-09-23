@@ -22,6 +22,10 @@ const mem = new Map<string, string>();
 let dataDir = "";
 let saving: Promise<void> | null = null;
 let pendingRewrite = false;
+// 高频写（打字每个字符、连续勾选）的落盘防抖：合并 300ms 内的写，
+// 真正写入仍走 flush() 的原子写 + 并发合并；关窗/隐藏的立即 flush 不受影响
+let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+const FLUSH_DEBOUNCE_MS = 300;
 
 /** 应用启动时调用一次：网页端无操作；App 端读数据文件，失败则尝试从 webview 自带的 localStorage 迁移 */
 export async function initStore(): Promise<void> {
@@ -88,6 +92,11 @@ function serialize(): string {
 /** 把当前内存全量写入数据文件（tmp + rename 原子写）。并发调用自动合并。 */
 export function flush(): Promise<void> {
   if (!fileMode) return Promise.resolve();
+  // 立即落盘：取消挂起的防抖（防抖回调再调 flush 也无害）
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
   if (saving) {
     pendingRewrite = true;
     return saving;
@@ -118,6 +127,16 @@ export function flush(): Promise<void> {
   return saving;
 }
 
+/** kv 写操作的高频入口：防抖后落盘（网页端 localStorage 是同步写，无需防抖） */
+function scheduleFlush() {
+  if (!fileMode) return;
+  if (debounceTimer !== null) return;
+  debounceTimer = setTimeout(() => {
+    debounceTimer = null;
+    void flush();
+  }, FLUSH_DEBOUNCE_MS);
+}
+
 /** 与 localStorage 同构的同步 kv 接口 */
 export const kv = {
   get(key: string): string | null {
@@ -126,7 +145,7 @@ export const kv = {
   set(key: string, value: string): void {
     if (fileMode) {
       mem.set(key, value);
-      void flush();
+      scheduleFlush();
     } else {
       localStorage.setItem(key, value);
     }
@@ -134,7 +153,7 @@ export const kv = {
   remove(key: string): void {
     if (fileMode) {
       mem.delete(key);
-      void flush();
+      scheduleFlush();
     } else {
       localStorage.removeItem(key);
     }

@@ -4,6 +4,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
+import { yearKey } from "./keys";
 import { uid, usePersisted } from "./storage";
 
 export type Entry = { id: string; text: string; createdAt: number };
@@ -46,7 +47,7 @@ export const MONTH_NAMES = [
 
 export function YearProvider({ children }: { children: ReactNode }) {
   const year = new Date().getFullYear();
-  const [log, setLog] = usePersisted<YearLog>(`aurora-year-${year}`, {});
+  const [log, setLog] = usePersisted<YearLog>(yearKey(year), {});
 
   const value = useMemo<Ctx>(
     () => ({

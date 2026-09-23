@@ -6,8 +6,7 @@ import BreathingOrb from "./ui/BreathingOrb";
 import TouchControls from "./ui/TouchControls";
 import { randomIdleNote, useTetris, type Mode } from "./game/useTetris";
 import { sound } from "./game/sound";
-import { useMember } from "../../lib/membership";
-import { toast } from "../../lib/toast";
+import { usePlusGate } from "../../hooks/usePlusGate";
 
 const BLOBS = [
   { c: "#28433a", s: 46, x: "-8%", y: "-10%", d: "0s" },
@@ -129,17 +128,12 @@ export default function CalmTetris() {
 
 function Game() {
   const { state, act, ghost } = useTetris();
-  const { isPlus } = useMember();
+  const { isPlus, gate } = usePlusGate();
 
-  // 免费版：点开始 → 回页顶会员卡
+  // 免费版：点开始 → 回页顶会员卡（统一走 usePlusGate）
   const guardedStart = () => {
-    if (isPlus) return act({ type: "start" });
-    toast("静·方块是拾光Plus 权益，看看能解锁什么 ↓");
-    window.setTimeout(() => {
-      document
-        .getElementById("member-card")
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 300);
+    if (!gate("静·方块")) return;
+    act({ type: "start" });
   };
   const [sfx, setSfx] = useState(true);
   const [ambient, setAmbient] = useState(false);

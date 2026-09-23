@@ -2,8 +2,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { hasRealData, importAll, pickBackupFile } from "../lib/backup";
 import { isTauri } from "../lib/tauri";
+import { KEYS } from "../lib/keys";
 
-const DISMISS_KEY = "aurora-restore-dismissed";
+const DISMISS_KEY = KEYS.restoreDismissed.key;
 
 function dismissedThisSession() {
   try {

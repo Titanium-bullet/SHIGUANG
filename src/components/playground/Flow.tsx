@@ -1,9 +1,10 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { useMember } from "../../lib/membership";
+import { usePlusGate } from "../../hooks/usePlusGate";
 import { useSettings } from "../../lib/settings";
 import { usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
+import { KEYS } from "../../lib/keys";
 import { addDays, keyToDate, lastNDays } from "../../lib/time";
 import { useToday } from "../../hooks/useToday";
 import { toast } from "../../lib/toast";
@@ -304,7 +305,7 @@ function Core({
 /* ---------- 主组件 ---------- */
 
 export default function Flow() {
-  const { isPlus } = useMember();
+  const { isPlus, gate } = usePlusGate();
   const [mode, setMode] = useState<"focus" | "stopwatch">("focus");
 
   // 专注（倒计时）
@@ -319,15 +320,15 @@ export default function Flow() {
 
   // 预设（全部可删）
   const [presets, setPresets] = usePersisted<number[]>(
-    "aurora-focus-presets-v1",
+    KEYS.focusPresets.key,
     DEFAULT_PRESETS
   );
 
   // 旧数据迁移：旧格式只存自定义项（甚至为空数组），并入默认四档（一次性）
   useEffect(() => {
     try {
-      if (kv.get("aurora-focus-presets-migrated")) return;
-      kv.set("aurora-focus-presets-migrated", "1");
+      if (kv.get(KEYS.focusPresetsMigrated.key)) return;
+      kv.set(KEYS.focusPresetsMigrated.key, "1");
       if (presets.length === 0) {
         setPresets(DEFAULT_PRESETS);
       } else if (!presets.includes(15)) {
@@ -355,7 +356,7 @@ export default function Flow() {
   const [celebrateId, setCelebrateId] = useState(0);
   const [celebrating, setCelebrating] = useState(false);
 
-  const [sessions, setSessions] = usePersisted<Session[]>("aurora-focus-v1", []);
+  const [sessions, setSessions] = usePersisted<Session[]>(KEYS.focus.key, []);
 
   const total = preset * 60_000;
   const focusFrac = phase === "idle" ? 0 : Math.min(1, (total - remaining) / total);
@@ -369,16 +370,6 @@ export default function Flow() {
     },
     [setSessions]
   );
-
-  // 免费版引导：点开始 → 平滑回到页顶会员卡
-  const redirectToPlus = (what: string) => {
-    toast(`${what}是拾光Plus 权益，看看能解锁什么 ↓`);
-    window.setTimeout(() => {
-      document
-        .getElementById("member-card")
-        ?.scrollIntoView({ behavior: "smooth", block: "center" });
-    }, 300);
-  };
 
   // 倒计时 tick
   useEffect(() => {
@@ -421,7 +412,7 @@ export default function Flow() {
   };
 
   const start = () => {
-    if (!isPlus) return redirectToPlus("专注星核");
+    if (!gate("专注星核")) return;
     ensureAudio(); // 用户手势内解锁音频
     if (phase === "idle" || remaining <= 0) {
       // 全新一段；remaining<=0 的 paused 残局（倒计时已走完）也按重开处理，
@@ -469,7 +460,7 @@ export default function Flow() {
 
   // 秒表操作
   const swToggle = () => {
-    if (!isPlus && swStart === null && swBase === 0) return redirectToPlus("秒表");
+    if (!isPlus && swStart === null && swBase === 0) return void gate("秒表");
     ensureAudio();
     if (swStart !== null) {
       setSwBase(swElapsed);

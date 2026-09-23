@@ -2,8 +2,9 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
 import { toast } from "../../lib/toast";
 import { uid, usePersisted } from "../../lib/storage";
+import { KEYS } from "../../lib/keys";
 import { daysUntil } from "../../lib/lab";
-import { useMember } from "../../lib/membership";
+import { usePlusGate } from "../../hooks/usePlusGate";
 import { useToday } from "../../hooks/useToday";
 import { keyToDate } from "../../lib/time";
 
@@ -29,9 +30,9 @@ function deadlineLabel(key: string) {
 }
 
 export default function Goals() {
-  const { isPlus } = useMember();
+  const { gate } = usePlusGate();
   const today = useToday();
-  const [goals, setGoals] = usePersisted<Goal[]>("aurora-goals-v1", []);
+  const [goals, setGoals] = usePersisted<Goal[]>(KEYS.goals.key, []);
   const [draft, setDraft] = useState("");
   const [draftDate, setDraftDate] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -58,15 +59,7 @@ export default function Goals() {
   const add = () => {
     const t = draft.trim();
     if (!t) return;
-    if (!isPlus) {
-      toast("目标星系是拾光Plus 权益，看看能解锁什么 ↓");
-      window.setTimeout(() => {
-        document
-          .getElementById("member-card")
-          ?.scrollIntoView({ behavior: "smooth", block: "center" });
-      }, 300);
-      return;
-    }
+    if (!gate("目标星系")) return;
     if (goals.length >= MAX_GOALS) {
       toast(`星系已满（${MAX_GOALS} 颗），先实现一个吧`);
       return;

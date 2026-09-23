@@ -1,4 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
+import { KEYS } from "./keys";
 import { usePersisted } from "./storage";
 
 type Ctx = {
@@ -22,7 +23,7 @@ export function useMember() {
  * 进备份导出）；未来接入支付时只需替换 activate/deactivate 的实现。
  */
 export function MemberProvider({ children }: { children: ReactNode }) {
-  const [isPlus, setIsPlus] = usePersisted<boolean>("aurora-plus-v1", false);
+  const [isPlus, setIsPlus] = usePersisted<boolean>(KEYS.plus.key, false);
 
   return (
     <MemberContext.Provider

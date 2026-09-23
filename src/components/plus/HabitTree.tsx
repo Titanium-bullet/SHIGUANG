@@ -2,6 +2,7 @@ import { motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { todayKey } from "../../lib/habits";
 import { daysBetween } from "../../lib/lab";
+import { KEYS } from "../../lib/keys";
 import { lastNDays } from "../../lib/time";
 import { safeWrite, usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
@@ -21,7 +22,7 @@ const EMOJIS = ["📚", "🏃", "🧘", "✍️", "🎸", "🎨", "💧", "☀�
 
 /** 追加的树习惯列表（与六件事无关，完全自定义），存 aurora-tree-habits-v1 */
 function useTreeHabits() {
-  const [habits, setHabits] = usePersisted<TreeHabit[]>("aurora-tree-habits-v1", []);
+  const [habits, setHabits] = usePersisted<TreeHabit[]>(KEYS.treeHabits.key, []);
   const add = (title: string, emoji: string) => {
     const h: TreeHabit = { id: uid(), title: title.trim(), emoji };
     setHabits((prev) => [...prev, h]);
@@ -36,12 +37,12 @@ function useTreeHabits() {
       const water = JSON.parse(kv.get(WATER_KEY) ?? "{}");
       delete water[id];
       safeWrite(WATER_KEY, JSON.stringify(water));
-      const log = JSON.parse(kv.get("aurora-tree-log-v1") ?? "{}");
+      const log = JSON.parse(kv.get(KEYS.treeLog.key) ?? "{}");
       for (const day of Object.keys(log)) {
         log[day] = (log[day] ?? []).filter((t: string) => t !== id);
         if (log[day].length === 0) delete log[day];
       }
-      safeWrite("aurora-tree-log-v1", JSON.stringify(log));
+      safeWrite(KEYS.treeLog.key, JSON.stringify(log));
     } catch {
       /* ignore */
     }
@@ -63,7 +64,7 @@ type TreeStats = {
   week: boolean[];
 };
 
-const WATER_KEY = "aurora-tree-water-v1"; // treeId -> "YYYY-MM-DD" 最后浇水日
+const WATER_KEY = KEYS.treeWater.key; // treeId -> "YYYY-MM-DD" 最后浇水日
 
 function computeStats(treeId: string): TreeStats {
   let lastWater = "";
@@ -90,7 +91,7 @@ function computeStats(treeId: string): TreeStats {
   // 实际完整统计需要历史记录；此处用 aurora-tree-log-v1 存每日浇水记录
   let log: Record<string, string[]> = {};
   try {
-    log = JSON.parse(kv.get("aurora-tree-log-v1") ?? "{}");
+    log = JSON.parse(kv.get(KEYS.treeLog.key) ?? "{}");
   } catch {
     /* ignore */
   }
@@ -143,10 +144,10 @@ function computeStats(treeId: string): TreeStats {
 
 function waterTree(treeId: string) {
   try {
-    const log = JSON.parse(kv.get("aurora-tree-log-v1") ?? "{}");
+    const log = JSON.parse(kv.get(KEYS.treeLog.key) ?? "{}");
     const today = todayKey();
     log[today] = [...new Set([...(log[today] ?? []), treeId])];
-    safeWrite("aurora-tree-log-v1", JSON.stringify(log));
+    safeWrite(KEYS.treeLog.key, JSON.stringify(log));
     const water = JSON.parse(kv.get(WATER_KEY) ?? "{}");
     water[treeId] = today;
     safeWrite(WATER_KEY, JSON.stringify(water));

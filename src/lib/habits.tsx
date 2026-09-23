@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useToday } from "../hooks/useToday";
+import { KEYS } from "./keys";
 import { usePersisted } from "./storage";
 // todayKey 的实现已迁到 lib/time.ts（日期原语统一入口），re-export 保持旧导入路径可用
 import { todayKey } from "./time";
@@ -107,14 +108,14 @@ export function useHabits() {
   return c;
 }
 
-const KEY = "aurora-habits-v1";
+const KEY = KEYS.habits.key;
 
 export function HabitProvider({ children }: { children: ReactNode }) {
   // 跨零点滚动：页面开着过午夜时 today 翻到新的一天，打卡才不会记到昨天
   const today = useToday();
   const [overrides, setOverrides] = usePersisted<
     Record<string, HabitOverride>
-  >("aurora-habits-custom-v1", {});
+  >(KEYS.habitsCustom.key, {});
   // 走 usePersisted：获得损坏保护、写失败警告与多标签同步
   const [log, setLog] = usePersisted<Log>(KEY, {});
 

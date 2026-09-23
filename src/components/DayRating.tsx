@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
 import { useHabits, type Habit } from "../lib/habits";
 import { keyToDate, lastNDays } from "../lib/time";
+import { KEYS } from "../lib/keys";
 import { LEVELS, levelOf, nextLevel } from "../lib/levels";
 import type { TodoLevel } from "../lib/lab";
 import { uid, usePersisted } from "../lib/storage";
@@ -27,8 +28,8 @@ function scoreWord(n: number | null) {
 
 export default function DayRating() {
   const { today, done , defs } = useHabits();
-  const [log, setLog] = usePersisted<DayLog>("aurora-daylog-v1", {});
-  const [notes, setNotes] = usePersisted<NoteLog>("aurora-daynotes-v1", {});
+  const [log, setLog] = usePersisted<DayLog>(KEYS.daylog.key, {});
+  const [notes, setNotes] = usePersisted<NoteLog>(KEYS.daynotes.key, {});
   const [noteDraft, setNoteDraft] = useState("");
   const [noteLevel, setNoteLevel] = useState<TodoLevel>(2);
   const [endOpen, setEndOpen] = useState(false);

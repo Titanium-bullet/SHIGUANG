@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { uid, usePersisted } from "./storage";
+import { KEYS } from "./keys";
 import { addDays, keyToDate, todayKey } from "./time";
 
 export type Idea = { id: string; text: string; createdAt: number };
@@ -87,12 +88,12 @@ export function useLab() {
 }
 
 export function LabProvider({ children }: { children: ReactNode }) {
-  const [ideas, setIdeas] = usePersisted<Idea[]>("aurora-ideas-v1", []);
-  const [todos, setTodos] = usePersisted<Todo[]>("aurora-todos-v1", []);
-  const [letters, setLetters] = usePersisted<Letter[]>("aurora-letters-v1", []);
-  const [moods, setMoods] = usePersisted<Mood[]>("aurora-moods-v1", []);
-  const [reviews, setReviews] = usePersisted<Review[]>("aurora-reviews-v1", []);
-  const [wishes, setWishes] = usePersisted<Wish[]>("aurora-wishes-v1", []);
+  const [ideas, setIdeas] = usePersisted<Idea[]>(KEYS.ideas.key, []);
+  const [todos, setTodos] = usePersisted<Todo[]>(KEYS.todos.key, []);
+  const [letters, setLetters] = usePersisted<Letter[]>(KEYS.letters.key, []);
+  const [moods, setMoods] = usePersisted<Mood[]>(KEYS.moods.key, []);
+  const [reviews, setReviews] = usePersisted<Review[]>(KEYS.reviews.key, []);
+  const [wishes, setWishes] = usePersisted<Wish[]>(KEYS.wishes.key, []);
 
   // 旧数据迁移：level 字段出现之前的待办统一补为 2 级
   useEffect(() => {

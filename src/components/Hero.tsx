@@ -2,6 +2,7 @@ import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion"
 import { useCallback, useEffect, useRef } from "react";
 import { navigate } from "../lib/router";
 import { useSettings } from "../lib/settings";
+import { KEYS } from "../lib/keys";
 import { usePersisted } from "../lib/storage";
 import StarDust from "./StarDust";
 import AuroraVeil from "./hero/AuroraVeil";
@@ -32,7 +33,7 @@ const word = {
 export default function Hero() {
   const ref = useRef<HTMLDivElement | null>(null);
   const { motionOn } = useSettings();
-  const [schemeKey, setSchemeKey] = usePersisted<string>("aurora-hero-v1", "aurora");
+  const [schemeKey, setSchemeKey] = usePersisted<string>(KEYS.hero.key, "aurora");
 
   const idx = Math.max(
     0,

@@ -2,6 +2,16 @@
 
 > 面向维护者的文档（用户向说明见 README.md）。基于 2026-09 对全库约 1.2 万行 TS/TSX + Tauri 壳的完整审查。
 
+## 2026-09 优化轮完成记录
+
+阶段 0-3 已全部落地（每阶段一个 git commit，`git log` 可查）：
+
+- **P0 全部修复**（§1 的 1.1–1.7）：专注双记/暂停计入、Tetris 键盘劫持、`.glass` 层叠、剧场速度、roundRect、备份误报、重复任务双条。
+- **TD-2 日期一致性全部落地**：日期原语统一入口 `lib/time.ts`（`todayKey/addDays/lastNDays/keyToDate`）、`hooks/useToday.ts` 跨零点滚动、六处裸毫秒加算日清除、日历 selectedKey 派生修复。**新代码禁止 `Date.now() ± n*86400000` 与 `toISOString().slice(0,10)`**。
+- **TD-1 部分**：`lib/keys.ts` 注册表（26 key + kind + schema 槽位）落地，魔法字符串已清；store 写盘 300ms 防抖（关窗立即路径不动）；Flow 周统计 memo 化。schema 迁移机制已备（`MIGRATIONS` 槽位），首次结构变更时接入 usePersisted 读取路径。
+- **TD-3 部分**：三个死组件与死样式已删；Plus 判定收敛到 `hooks/usePlusGate.ts`（接支付前保持单一出口）。HabitTree 拆分、模态可访问性、Home 直达今日仍在 §3.6 择机清单。
+- **TD-5 工程化**：git 仓库 + .gitignore、ESLint（typescript-eslint + react-hooks，含刻意豁免注释）、vitest 20 用例（日期原语/重复规则/hasRealData/真实备份导入回归）、package 正名、public 图片引用修正。`npm run lint / typecheck / test / build` 四绿。
+
 ## 项目定位（已与维护者确认，2026-09-23）
 
 后续所有取舍以下面四条为准：
@@ -144,14 +154,15 @@ npx tsc --noEmit     # 类型检查（建议加进 package.json scripts）
 
 ### 3.2 存储 key 登记表（新增数据 key 前**必读**）
 
-备份系统行为：`collectData()` 导出**全部** `aurora-*` key；`DATA_KEY_PARTS`（backup.ts:16-32）只影响「是否弹备份提醒」的 `hasRealData()` 判断。
+> **2026-09 起登记处已代码化：`src/lib/keys.ts`。** 表格仅供查阅，以代码为准。
+> 备份行为：`collectData()` 导出全部 `aurora-*` 且非 meta 的 key；`isDataKey()`（精确匹配 + `aurora-year-` 前缀）决定 `hasRealData()` 是否弹备份提醒。
 
 **新增数据 key 的检查清单：**
 
-1. 命名 `aurora-<域>-v<版本>.json` 风格，key 里必须含一个**不易误配的**域词（避免 `cal`、`focus` 这类短词，新 key 直接加入 DATA_KEY_PARTS 精确匹配——见 P0-1.7 的修复方向）。
-2. 一律走 `usePersisted(key, initial)`，**禁止** `kv.get` 直读 + 魔法字符串。
-3. 结构里放 `v: number` 版本字段，迁移写进统一注册表，不要新增一次性 flag key。
-4. 配置类 key（无用户数据）不要命中 DATA_KEY_PARTS，避免误报备份提醒。
+1. 在 `src/lib/keys.ts` 登记条目：命名 `aurora-<域>-v<版本>`、标 `kind`（data/config/meta）、登记 `schema` 版本号。
+2. 一律走 `usePersisted(KEYS.xxx.key, initial)`，**禁止** `kv.get` 直读 + 魔法字符串（渲染期性能敏感的直读如 HabitTree，也必须引用 KEYS 常量）。
+3. 结构变更时 `schema + 1` 并在 `MIGRATIONS` 槽位补迁移函数，不要新增一次性 flag key。
+4. 配置类 key 标 `kind: "config"`（导出但不触发备份提醒），元信息标 `kind: "meta"`（不导出）。
 
 现有 key 一览（26 个）：
 
