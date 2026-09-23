@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { usePlusGate } from "../../hooks/usePlusGate";
+import { useOnScreen } from "../../hooks/useOnScreen";
 import { useSettings } from "../../lib/settings";
 import { usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
@@ -142,6 +143,8 @@ function Core({
   const celebrateAt = useRef(-1e9);
   const sparks = useRef<Spark[]>(makeSparks());
   const { motionOn } = useSettings();
+  // 离屏暂停：滚出视野就停 rAF，别跟同页其他动画抢帧（静·方块流畅度优先）
+  const { visibleRef, wakeRef } = useOnScreen(ref);
 
   // 最新 props 走 ref，画布循环不再随倒计时 tick 重建（否则每 250ms 卡一下）
   const live = useRef({ frac, running, absorb });
@@ -279,20 +282,27 @@ function Core({
       draw(elapsed.current, 0);
     } else {
       const tick = (t: number) => {
-        const dt = t - last;
+        // 恢复绘制时长间隔钳制到 100ms：离屏暂停后回来不跳帧
+        const dt = Math.min(t - last, 100);
         last = t;
         elapsed.current += dt;
         draw(elapsed.current, dt);
-        raf = requestAnimationFrame(tick);
+        raf = 0;
+        if (visibleRef.current) raf = requestAnimationFrame(tick);
       };
-      raf = requestAnimationFrame(tick);
+      const kick = () => {
+        if (raf === 0 && visibleRef.current) raf = requestAnimationFrame(tick);
+      };
+      wakeRef.current = kick;
+      kick();
     }
 
     return () => {
+      wakeRef.current = () => {};
       if (raf) cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
     };
-  }, [motionOn]);
+  }, [motionOn, visibleRef, wakeRef]);
 
   return (
     <canvas

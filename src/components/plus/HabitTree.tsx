@@ -4,6 +4,7 @@ import { todayKey } from "../../lib/habits";
 import { daysBetween } from "../../lib/lab";
 import { KEYS } from "../../lib/keys";
 import { lastNDays } from "../../lib/time";
+import { useOnScreen } from "../../hooks/useOnScreen";
 import { safeWrite, usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
 import { useSettings } from "../../lib/settings";
@@ -376,6 +377,9 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
   const replayMsRef = useRef(replayMs);
   replayMsRef.current = replayMs;
 
+  // 离屏暂停：整树重绘开销大，滚出视野就停 rAF，别跟同页动画（如静·方块）抢帧
+  const { visibleRef, wakeRef } = useOnScreen(canvasRef);
+
   const decay = stats.dead ? 0
     : stats.parched ? Math.max(0.25, 1 - (stats.daysSinceWater - 3) * 0.07) : 1;
 
@@ -704,13 +708,26 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
         drawWateringCan(w / 2 + trunkH * 0.5, trunkBase - trunkH * 0.3, wSince / 1200);
       }
 
-      if (motionOn) raf = requestAnimationFrame(draw);
+      raf = 0;
+      if (motionOn && visibleRef.current) raf = requestAnimationFrame(draw);
     };
 
-    if (!motionOn) draw(performance.now());
-    else raf = requestAnimationFrame(draw);
+    // 循环入口：仅在画布可见且未在跑时启动；滚回视野时由 useOnScreen 唤醒
+    const kick = () => {
+      if (motionOn && raf === 0 && visibleRef.current) {
+        raf = requestAnimationFrame(draw);
+      }
+    };
+    wakeRef.current = kick;
 
-    return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+    if (!motionOn) draw(performance.now());
+    else kick();
+
+    return () => {
+      wakeRef.current = () => {};
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+    };
     // 刻意不依赖 stats/decay：画布按挂载时快照绘制（trunkH 除外，见 draw 内），
     // 统计变化由右侧面板刷新呈现，避免每次浇水整棵树重挂
     // eslint-disable-next-line react-hooks/exhaustive-deps
