@@ -8,6 +8,7 @@ import { safeWrite, usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
 import { useSettings } from "../../lib/settings";
 import { askConfirm } from "../../lib/confirm";
+import { usePlusGate } from "../../hooks/usePlusGate";
 import { toast } from "../../lib/toast";
 
 /* ============ 自定义树习惯 ============ */
@@ -65,6 +66,117 @@ type TreeStats = {
 };
 
 const WATER_KEY = KEYS.treeWater.key; // treeId -> "YYYY-MM-DD" 最后浇水日
+
+/** 满配示范树：365 天参天大树的 stats（生长剧场与空态 demo 共用） */
+const FULL_GROWN_STATS: TreeStats = {
+  totalDays: 365,
+  currentStreak: 200,
+  maxStreak: 200,
+  breaks: 3,
+  daysSinceWater: 0,
+  wateredToday: true,
+  dead: false,
+  parched: false,
+  week: Array.from({ length: 7 }, () => true),
+};
+
+/** 剧场字幕节点：[进度百分比, 文案] */
+const SHOWCASE_NOTES: [number, string][] = [
+  [0, "第 1 天 · 一粒种子埋进了土里"],
+  [5, "第 7 天 · 嫩芽破土，第一片叶子展开"],
+  [20, "第 30 天 · 幼苗长出了自己的枝干"],
+  [45, "第 90 天 · 树冠成形，绿叶成片"],
+  [65, "第 180 天 · 枝头冒出了第一批花苞"],
+  [80, "第 250 天 · 繁花盛放，蝴蝶也来了"],
+  [95, "第 365 天 · 金果压枝——参天古树，一年了"],
+];
+
+/* ---- 剧场控件（空态 demo 与主视图共用） ---- */
+
+function ShowcaseCaption({
+  caption,
+  progress,
+}: {
+  caption: string;
+  progress: number;
+}) {
+  return (
+    <div className="absolute bottom-3 left-1/2 z-10 w-[85%] -translate-x-1/2">
+      <div className="glass rounded-2xl px-4 py-2.5 text-center">
+        <p className="text-xs leading-relaxed text-white/75">{caption}</p>
+        <div className="mt-2 h-0.5 overflow-hidden rounded-full bg-white/10">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-[width] duration-200"
+            style={{ width: `${progress * 100}%` }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShowcaseTimeline({
+  progress,
+  onJump,
+}: {
+  progress: number;
+  onJump: (day: number) => void;
+}) {
+  return (
+    <div className="absolute left-2 top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-3 sm:flex">
+      {SHOWCASE_NOTES.map(([day, note]) => (
+        <button
+          key={day}
+          onClick={() => onJump(day)}
+          title={note}
+          className={`flex h-7 items-center gap-1.5 rounded-full px-2 text-[9px] transition-all ${
+            progress * 100 >= day
+              ? "bg-emerald-400/20 text-emerald-200"
+              : "bg-white/5 text-white/25 hover:text-white/50"
+          }`}
+        >
+          <span className="h-1 w-1 rounded-full bg-current" />
+          第 {Math.round((day / 100) * 365)} 天
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function ShowcaseSpeed({
+  duration,
+  onChange,
+}: {
+  duration: number;
+  onChange: (s: number) => void;
+}) {
+  return (
+    <div className="glass rounded-2xl px-3 py-2.5">
+      <p className="mb-1.5 text-[10px] tracking-widest text-white/30 uppercase">
+        播放速度
+      </p>
+      <div className="flex gap-1.5">
+        {[
+          { s: 4000, l: "快 4s" },
+          { s: 8000, l: "标准 8s" },
+          { s: 15000, l: "慢 15s" },
+        ].map((o) => (
+          <button
+            key={o.s}
+            onClick={() => onChange(o.s)}
+            className={`flex-1 rounded-lg py-1 text-[10px] transition-all ${
+              duration === o.s
+                ? "bg-emerald-400/25 text-emerald-200"
+                : "bg-white/5 text-white/35 hover:text-white/60"
+            }`}
+          >
+            {o.l}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function computeStats(treeId: string): TreeStats {
   let lastWater = "";
@@ -284,6 +396,11 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
     const leafRand = mulberry32(777);
     const _stats = statsRef.current;
     const _decay = decayRef.current;
+    // 成熟度（0→1，满 365 天）：树干上限、枝长占比、枝条粗细都随它加宽，
+    // 参天大树明显更宽，幼树保持纤细
+    const _maturity = Math.min(stats.totalDays, 365) / 365;
+    const _branchLenK = 0.46 + _maturity * 0.14;
+    const _branchWK = 1 + _maturity * 0.3;
     // wither: 0=健康 → 1=完全枯死（daysSinceWater 0→14 映射）
     const _wither = _stats.dead ? 1
       : _stats.parched ? Math.min(1, (_stats.daysSinceWater - 3) / 10)
@@ -346,7 +463,7 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
         : `rgba(94,72,58,${0.55 + 0.35 * (1 - node.depth / levels)})`;
       ctx.strokeStyle = barkC;
       ctx.globalAlpha = _stats.dead ? 0.5 : 1;
-      ctx.lineWidth = node.w * segP;
+      ctx.lineWidth = node.w * segP * _branchWK;
       ctx.lineCap = "round";
       ctx.moveTo(x, y); ctx.quadraticCurveTo(mx, my, x2, y2);
       ctx.stroke();
@@ -468,8 +585,10 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
         ? Math.max(0, Math.min(1, (Date.now() - replayStart) / replayMsRef.current)) ** 0.5
         : 1;
 
-      const trunkH = (0.08 + Math.min(stats.totalDays, 365) / 365 * 0.3) * h * growth;
-      const trunkW = Math.min(24, 9 + stats.totalDays * 0.035) * growth;
+      const maturity = _maturity;
+      const trunkH = (0.08 + maturity * 0.3) * h * growth;
+      // 参天大树更宽：树干上限 24→34、增速 0.035→0.07（刚种下时仍是 9 宽的细苗）
+      const trunkW = Math.min(34, 9 + stats.totalDays * 0.07) * growth;
       const trunkBase = h - 24;
       trunkBaseY = trunkBase;
 
@@ -523,7 +642,7 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
       ctx.stroke();
       ctx.globalAlpha = 1;
 
-      drawNode(tree, w / 2, trunkBase - trunkH, -Math.PI / 2, trunkH * 0.46, t, growth);
+      drawNode(tree, w / 2, trunkBase - trunkH, -Math.PI / 2, trunkH * _branchLenK, t, growth);
 
       const flowerP = Math.max(0, Math.min(1, (growth - 0.72) / 0.28));
       if (flowerP > 0 && tips.length > 0 && !_stats.dead) {
@@ -603,17 +722,9 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
 
 export default function HabitTree() {
   const { motionOn } = useSettings();
+  const { isPlus, gate } = usePlusGate();
   const { habits, add, rename, remove } = useTreeHabits();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const SHOWCASE_NOTES: [number, string][] = [
-    [0, "第 1 天 · 一粒种子埋进了土里"],
-    [5, "第 7 天 · 嫩芽破土，第一片叶子展开"],
-    [20, "第 30 天 · 幼苗长出了自己的枝干"],
-    [45, "第 90 天 · 树冠成形，绿叶成片"],
-    [65, "第 180 天 · 枝头冒出了第一批花苞"],
-    [80, "第 250 天 · 繁花盛放，蝴蝶也来了"],
-    [95, "第 365 天 · 金果压枝——参天古树，一年了"],
-  ];
   const [growthShow, setGrowthShow] = useState(0);
   const [showcaseProgress, setShowcaseProgress] = useState(0);
   const [showcaseDuration, setShowcaseDuration] = useState(8000);
@@ -635,6 +746,8 @@ export default function HabitTree() {
   const plant = () => {
     const t = newTitle.trim();
     if (!t) return;
+    // 种树是 Plus 权益：免费用户点任何「种」入口都引导到会员卡
+    if (!gate("习惯进化树")) return;
     const h = add(t, newEmoji);
     waterTree(h.id); // 种下当天算浇水
     setSelectedId(h.id);
@@ -724,64 +837,7 @@ export default function HabitTree() {
     toast("树已移除 🍂");
   };
 
-  /* --- 空态苗圃 --- */
-  if (habits.length === 0) {
-    return (
-      <div className="glass noise relative overflow-hidden rounded-[2rem] p-8">
-        <div className="pointer-events-none absolute -right-20 -top-20 h-56 w-56"
-          style={{ background: "radial-gradient(circle, rgba(52,211,153,0.12), transparent 70%)" }} />
-        <div className="relative mx-auto max-w-sm">
-          <motion.div
-            animate={motionOn ? { y: [0, -8, 0] } : undefined}
-            transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-            className="mb-6 text-center text-5xl"
-          >
-            🌱
-          </motion.div>
-          <h3 className="font-display text-center text-xl font-bold text-white">种下你的第一棵树</h3>
-          <p className="mt-2 text-center text-sm leading-relaxed text-white/45">
-            告诉我你想养成的习惯——不限于六件事，什么都可以。
-            每天来浇水，树会陪你长大。
-          </p>
-
-          <div className="mt-8 space-y-4">
-            <div className="flex flex-wrap gap-1.5">
-              {EMOJIS.map((e) => (
-                <button
-                  key={e}
-                  onClick={() => setNewEmoji(e)}
-                  className={`flex h-9 w-9 items-center justify-center rounded-xl text-lg transition-all ${
-                    newEmoji === e ? "bg-white/15 ring-1 ring-white/30" : "bg-white/5 opacity-50 hover:opacity-80"
-                  }`}
-                >
-                  {e}
-                </button>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <input
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && plant()}
-                placeholder="想养成什么习惯？"
-                className="h-11 flex-1 rounded-xl border border-white/10 bg-black/25 px-3.5 text-sm text-white/85 placeholder:text-white/25 focus:border-emerald-300/50 focus:outline-none"
-              />
-              <button
-                onClick={plant}
-                disabled={!newTitle.trim()}
-                className="h-11 shrink-0 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 px-5 text-sm font-medium text-black transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
-              >
-                种下
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (!selected || !stats) return null;
-  const stage = stageOf(stats.totalDays);
+  /* --- 剧场控制（须在空态 return 之前定义，空态 demo 与主视图共用） --- */
 
   // 跳转到剧场某天数节点
   const jumpToShowcase = (day: number) => {
@@ -791,9 +847,12 @@ export default function HabitTree() {
     setShowcaseProgress(day / 100);
   };
 
-  // 进入/退出生长剧场（进度归零放在处理器里，effect 只推进）
+  // 进入/退出生长剧场（无动画时明确提示，而不是静默无反应）
   const toggleShowcase = () => {
-    if (!motionOn) return;
+    if (!motionOn) {
+      toast("生长剧场需要动效支持，请先在导航栏打开动画 ✦");
+      return;
+    }
     if (growthShow) {
       setGrowthShow(0);
     } else {
@@ -811,21 +870,131 @@ export default function HabitTree() {
     return note;
   })();
 
-  // 剧场字幕：按天数进度描述生长阶段
+  /* --- 空态：直接展示参天大树 demo；剧场免费看；种树引导开通 Plus --- */
+  if (habits.length === 0) {
+    return (
+      <div className="grid gap-6 lg:grid-cols-[1fr_17rem]">
+        {/* demo 画布 */}
+        <div className="glass noise relative overflow-hidden rounded-[2rem] p-4">
+          <div className="pointer-events-none absolute -left-20 -top-20 h-56 w-56"
+            style={{ background: "radial-gradient(circle, rgba(52,211,153,0.1), transparent 70%)" }} />
+          <div className="absolute right-4 top-4 z-10 flex items-center gap-2 rounded-full bg-black/40 px-3 py-1.5 backdrop-blur-sm">
+            <span className="text-sm">🌳</span>
+            <span className="text-[11px] font-medium text-white/70">参天古树 · 示范</span>
+          </div>
+          <TreeCanvas
+            key={growthShow ? `show-${growthShow}` : "demo"}
+            stats={FULL_GROWN_STATS}
+            replayStart={growthShow || null}
+            waterAnimKey={waterKey}
+            replayMs={showcaseDuration}
+          />
+          {growthShow && (
+            <ShowcaseCaption caption={showcaseCaption} progress={showcaseProgress} />
+          )}
+          {growthShow && (
+            <ShowcaseTimeline progress={showcaseProgress} onJump={jumpToShowcase} />
+          )}
+        </div>
 
-  // 生长剧场：模拟 stats 从 0 → 365 的满配，配合 growth 动画
+        {/* 右列 */}
+        <div className="flex flex-col gap-4">
+          <div className="glass relative flex-1 overflow-hidden rounded-[2rem] p-5">
+            <div className="pointer-events-none absolute -right-14 -bottom-14 h-36 w-36"
+              style={{ background: "radial-gradient(circle, rgba(52,211,153,0.12), transparent 70%)" }} />
+            <h3 className="font-display relative text-lg font-bold text-white">
+              一年后，它长这样
+            </h3>
+            <p className="relative mt-2 text-xs leading-relaxed text-white/50">
+              每天来浇一次水：7 天结花苞、30 天繁花盛放、100 天金果压枝——
+              坚持一年，就是左边这棵参天大树。
+            </p>
+            <div className="relative mt-4 grid grid-cols-3 gap-2 text-center">
+              <div>
+                <p className="text-base font-semibold text-white tabular-nums">365</p>
+                <p className="text-[9px] text-white/35">天</p>
+              </div>
+              <div>
+                <p className="text-base font-semibold text-white tabular-nums">200</p>
+                <p className="text-[9px] text-white/35">天连续</p>
+              </div>
+              <div>
+                <p className="text-base font-semibold text-white">✨</p>
+                <p className="text-[9px] text-white/35">金果满枝</p>
+              </div>
+            </div>
+            <p className="relative mt-4 text-[10px] leading-relaxed text-white/25">
+              断签会落叶、4 天不浇缺水——它诚实地映照你的坚持。
+            </p>
+          </div>
+
+          {isPlus ? (
+            /* Plus 用户：种植表单 */
+            <div className="glass relative overflow-hidden rounded-2xl p-4">
+              <p className="mb-2 text-[10px] tracking-widest text-white/30 uppercase">
+                种下你的第一棵树
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {EMOJIS.map((e) => (
+                  <button
+                    key={e}
+                    onClick={() => setNewEmoji(e)}
+                    className={`flex h-8 w-8 items-center justify-center rounded-xl text-base transition-all ${
+                      newEmoji === e ? "bg-white/15 ring-1 ring-white/30" : "bg-white/5 opacity-50 hover:opacity-80"
+                    }`}
+                  >
+                    {e}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-3 flex gap-2">
+                <input
+                  value={newTitle}
+                  onChange={(e) => setNewTitle(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && plant()}
+                  placeholder="想养成什么习惯？"
+                  className="h-10 min-w-0 flex-1 rounded-xl border border-white/10 bg-black/25 px-3 text-sm text-white/85 placeholder:text-white/25 focus:border-emerald-300/50 focus:outline-none"
+                />
+                <button
+                  onClick={plant}
+                  disabled={!newTitle.trim()}
+                  className="h-10 shrink-0 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 px-4 text-sm font-medium text-black transition-all hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-30"
+                >
+                  种下
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* 免费用户：种树按钮引导开通（与其他 Plus 功能一致） */
+            <button
+              onClick={() => gate("习惯进化树")}
+              className="rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 py-3 text-sm font-medium text-black shadow-[0_0_20px_rgba(52,211,153,0.35)] transition-all hover:scale-[1.02]"
+            >
+              🌱 种下你的第一棵树
+            </button>
+          )}
+
+          {/* 生长剧场：免费可看 */}
+          <button
+            onClick={toggleShowcase}
+            className="glass rounded-2xl py-2.5 text-xs text-white/70 transition-all hover:border-emerald-300/40 hover:text-emerald-200"
+          >
+            {growthShow ? "✕ 退出剧场" : "▶ 从种子长到参天大树"}
+          </button>
+          {growthShow > 0 && (
+            <ShowcaseSpeed duration={showcaseDuration} onChange={setShowcaseDuration} />
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (!selected || !stats) return null;
+  const stage = stageOf(stats.totalDays);
+
+  // 生长剧场：满配 stats 替换真实 stats，配合 growth 动画回放
   const showcaseStats: TreeStats = growthShow
-    ? {
-        totalDays: 365,
-        currentStreak: 200,
-        maxStreak: 200,
-        breaks: 3,
-        daysSinceWater: 0,
-        wateredToday: true,
-        dead: false,
-        parched: false,
-        week: Array.from({ length: 7 }, () => true),
-      }
+    ? FULL_GROWN_STATS
     : stats;
 
   return (
@@ -879,40 +1048,12 @@ export default function HabitTree() {
 
         {/* 剧场字幕 + 进度 */}
         {growthShow && (
-          <div className="absolute bottom-3 left-1/2 z-10 w-[85%] -translate-x-1/2">
-            <div className="glass rounded-2xl px-4 py-2.5 text-center">
-              <p className="text-xs leading-relaxed text-white/75">
-                {showcaseCaption}
-              </p>
-              <div className="mt-2 h-0.5 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300 transition-[width] duration-200"
-                  style={{ width: `${showcaseProgress * 100}%` }}
-                />
-              </div>
-            </div>
-          </div>
+          <ShowcaseCaption caption={showcaseCaption} progress={showcaseProgress} />
         )}
 
         {/* 左侧时间轴标注（剧场模式下显示关键天数节点） */}
         {growthShow && (
-          <div className="absolute left-2 top-1/2 z-10 hidden -translate-y-1/2 flex-col gap-3 sm:flex">
-            {SHOWCASE_NOTES.map(([day, note]) => (
-              <button
-                key={day}
-                onClick={() => jumpToShowcase(day)}
-                title={note}
-                className={`flex h-7 items-center gap-1.5 rounded-full px-2 text-[9px] transition-all ${
-                  showcaseProgress * 100 >= day
-                    ? "bg-emerald-400/20 text-emerald-200"
-                    : "bg-white/5 text-white/25 hover:text-white/50"
-                }`}
-              >
-                <span className="h-1 w-1 rounded-full bg-current" />
-                第 {Math.round((day / 100) * 365)} 天
-              </button>
-            ))}
-          </div>
+          <ShowcaseTimeline progress={showcaseProgress} onJump={jumpToShowcase} />
         )}
       </div>
 
@@ -1084,30 +1225,7 @@ export default function HabitTree() {
 
         {/* 剧场播放速度 */}
         {growthShow > 0 && (
-          <div className="glass rounded-2xl px-3 py-2.5">
-            <p className="mb-1.5 text-[10px] tracking-widest text-white/30 uppercase">
-              播放速度
-            </p>
-            <div className="flex gap-1.5">
-              {[
-                { s: 4000, l: "快 4s" },
-                { s: 8000, l: "标准 8s" },
-                { s: 15000, l: "慢 15s" },
-              ].map((o) => (
-                <button
-                  key={o.s}
-                  onClick={() => setShowcaseDuration(o.s)}
-                  className={`flex-1 rounded-lg py-1 text-[10px] transition-all ${
-                    showcaseDuration === o.s
-                      ? "bg-emerald-400/25 text-emerald-200"
-                      : "bg-white/5 text-white/35 hover:text-white/60"
-                  }`}
-                >
-                  {o.l}
-                </button>
-              ))}
-            </div>
-          </div>
+          <ShowcaseSpeed duration={showcaseDuration} onChange={setShowcaseDuration} />
         )}
 
         {/* 再种一棵 */}
