@@ -280,9 +280,12 @@ export function useTetris() {
       )
         return;
       const k = e.key;
-      // 只在游戏进行中拦下会滚动页面的按键；idle/paused/rest 不挡
+      // 游戏正在消费按键的两种状态都拦下会滚动页面的键：
+      // playing 自不必说，消行后的 clearing 460ms 窗口同样属于游戏中，
+      // 否则按住 ↓ 软放时的原生按键重复会把页面滚走
+      const s0 = stateRef.current;
       if (
-        stateRef.current.status === "playing" &&
+        (s0.status === "playing" || s0.status === "clearing") &&
         ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", " ", "z", "Z", "c", "C"].includes(k)
       ) {
         e.preventDefault();
