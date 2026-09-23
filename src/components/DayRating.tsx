@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
-import { todayKey, useHabits, type Habit } from "../lib/habits";
+import { useHabits, type Habit } from "../lib/habits";
+import { keyToDate, lastNDays } from "../lib/time";
 import { LEVELS, levelOf, nextLevel } from "../lib/levels";
 import type { TodoLevel } from "../lib/lab";
 import { uid, usePersisted } from "../lib/storage";
@@ -85,17 +86,12 @@ export default function DayRating() {
   // 最近 7 天评分
   const week = useMemo(
     () =>
-      Array.from({ length: 7 }, (_, i) => {
-        const d = new Date();
-        d.setDate(d.getDate() - (6 - i));
-        const k = todayKey(d);
-        return {
-          key: k,
-          label: "一二三四五六日"[d.getDay()],
-          score: log[k]?.score ?? null,
-          isToday: k === today,
-        };
-      }),
+      lastNDays(7, today).map((k) => ({
+        key: k,
+        label: "一二三四五六日"[keyToDate(k).getDay()],
+        score: log[k]?.score ?? null,
+        isToday: k === today,
+      })),
     [log, today]
   );
   const rated = week.filter((w) => w.score !== null);
@@ -509,7 +505,12 @@ export default function DayRating() {
         </div>
       </div>
 
-      <EndDayOverlay open={endOpen} onClose={() => setEndOpen(false)} />
+      <EndDayOverlay
+        open={endOpen}
+        onClose={() => setEndOpen(false)}
+        score={log[today]?.score ?? null}
+        notesCount={(notes[today] ?? []).length}
+      />
     </section>
   );
 }

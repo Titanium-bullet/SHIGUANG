@@ -1,9 +1,11 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useMember } from "../../lib/membership";
 import { useSettings } from "../../lib/settings";
 import { usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
+import { addDays, keyToDate, lastNDays } from "../../lib/time";
+import { useToday } from "../../hooks/useToday";
 import { toast } from "../../lib/toast";
 
 type Session = { id: string; minutes: number; endedAt: number };
@@ -342,10 +344,10 @@ export default function Flow() {
 
   const [draftMin, setDraftMin] = useState("30");
 
-  // 秒表
+  // 秒表：swNow 由 tick 定时更新，渲染期不再直接读 Date.now()（保持渲染纯净）
   const [swBase, setSwBase] = useState(0);
   const [swStart, setSwStart] = useState<number | null>(null);
-  const [, setTick] = useState(0);
+  const [swNow, setSwNow] = useState(0);
 
   // 挽留弹窗 & 完成庆典
   const [confirm, setConfirm] = useState<null | "pause" | "finish">(null);
@@ -358,12 +360,15 @@ export default function Flow() {
   const total = preset * 60_000;
   const focusFrac = phase === "idle" ? 0 : Math.min(1, (total - remaining) / total);
 
-  const swElapsed = swBase + (swStart !== null ? Date.now() - swStart : 0);
+  const swElapsed = swBase + (swStart !== null ? swNow - swStart : 0);
   const swFrac = (swElapsed % 60_000) / 60_000;
 
-  const finish = (minutes: number) => {
-    setSessions((prev) => [...prev, { id: uid(), minutes, endedAt: Date.now() }]);
-  };
+  const finish = useCallback(
+    (minutes: number) => {
+      setSessions((prev) => [...prev, { id: uid(), minutes, endedAt: Date.now() }]);
+    },
+    [setSessions]
+  );
 
   // 免费版引导：点开始 → 平滑回到页顶会员卡
   const redirectToPlus = (what: string) => {
@@ -396,12 +401,12 @@ export default function Flow() {
       setRemaining(left);
     }, 250);
     return () => window.clearInterval(t);
-  }, [mode, phase, endAt, preset]);
+  }, [mode, phase, endAt, preset, finish]);
 
-  // 秒表 tick
+  // 秒表 tick：每 200ms 推进一次 swNow（驱使渲染读取最新时刻）
   useEffect(() => {
     if (swStart === null) return;
-    const t = window.setInterval(() => setTick((n) => n + 1), 200);
+    const t = window.setInterval(() => setSwNow(Date.now()), 200);
     return () => window.clearInterval(t);
   }, [swStart]);
 
@@ -470,7 +475,9 @@ export default function Flow() {
       setSwBase(swElapsed);
       setSwStart(null);
     } else {
-      setSwStart(Date.now());
+      const now = Date.now();
+      setSwNow(now); // 立即对齐，避免首个 tick 前的 200ms 用旧值
+      setSwStart(now);
     }
   };
   const swReset = () => {
@@ -515,19 +522,26 @@ export default function Flow() {
     toast(`已删除 ${n} 分钟预设`);
   };
 
-  // 本周统计
-  const week = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-    const mins = sessions
-      .filter((s) => s.endedAt >= dayStart && s.endedAt < dayStart + DAY)
-      .reduce((a, s) => a + s.minutes, 0);
-    return { label: "一二三四五六日"[d.getDay()], mins };
-  });
+  // 本周统计：memo 化——倒计时每 250ms 的 tick 不再全量重扫 sessions 历史
+  const today = useToday();
+  const week = useMemo(
+    () =>
+      lastNDays(7, today).map((k) => {
+        const dayStart = keyToDate(k).getTime();
+        const mins = sessions
+          .filter((s) => s.endedAt >= dayStart && s.endedAt < dayStart + DAY)
+          .reduce((a, s) => a + s.minutes, 0);
+        return { label: "一二三四五六日"[keyToDate(k).getDay()], mins };
+      }),
+    [sessions, today]
+  );
   const weekTotal = week.reduce((a, d) => a + d.mins, 0);
   const maxMins = Math.max(30, ...week.map((d) => d.mins));
-  const count = sessions.filter((s) => s.endedAt > Date.now() - 7 * DAY).length;
+  // 「7 天内次数」与上面的 week 一致按日历日算，跨零点由 today 驱动重算
+  const count = useMemo(() => {
+    const windowStart = keyToDate(addDays(today, -6)).getTime();
+    return sessions.filter((s) => s.endedAt >= windowStart).length;
+  }, [sessions, today]);
 
   return (
     <div className="grid gap-8 lg:grid-cols-[1fr_20rem]">

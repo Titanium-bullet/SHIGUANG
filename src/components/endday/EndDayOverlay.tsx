@@ -1,8 +1,9 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { todayKey, useHabits } from "../../lib/habits";
+import { useHabits } from "../../lib/habits";
 import { useSettings } from "../../lib/settings";
-import { kv } from "../../lib/store";
+import { keyToDate } from "../../lib/time";
+import { useToday } from "../../hooks/useToday";
 import StarDust from "../StarDust";
 import SunsetSerenade from "./SunsetSerenade";
 
@@ -41,45 +42,30 @@ function closingLines(
 export default function EndDayOverlay({
   open,
   onClose,
+  score,
+  notesCount,
 }: {
   open: boolean;
   onClose: () => void;
+  /** 今天的评分与记事数由父组件（DayRating）从自己的状态直接传入 */
+  score: number | null;
+  notesCount: number;
 }) {
   const { done , defs } = useHabits();
   const { motionOn } = useSettings();
-  const [playId, setPlayId] = useState(0);
   const [phase, setPhase] = useState<"play" | "message">("play");
-  const [score, setScore] = useState<number | null>(null);
-  const [notesCount, setNotesCount] = useState(0);
+  // 「再看一遍」时递增，驱动日落转场重播
+  const [playId, setPlayId] = useState(0);
 
-  // 打开时读取今天的评分与记事数量。
-  // 注意：这里不动 playId——关闭后弹层已整体卸载，重新打开即是全新转场；
-  // 若在此递增 playId 会让转场层 key 变化 + AnimatePresence 等待退出，造成「播两次」。
+  // 打开时回到转场阶段（同步重置一次，代价一次额外渲染；关动画时直接进寄语）
   useEffect(() => {
-    if (!open) return;
-    const today = todayKey();
-    try {
-      const log = JSON.parse(kv.get("aurora-daylog-v1") ?? "{}");
-      setScore(log[today]?.score ?? null);
-    } catch {
-      setScore(null);
-    }
-    try {
-      const notes = JSON.parse(kv.get("aurora-daynotes-v1") ?? "{}");
-      setNotesCount(notes[today]?.length ?? 0);
-    } catch {
-      setNotesCount(0);
-    }
-    setPhase("play");
-  }, [open]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- 每次打开需把持久挂载的 overlay 拨回初始阶段
+    if (open) setPhase(motionOn ? "play" : "message");
+  }, [open, motionOn]);
 
   // 转场时长后进入寄语阶段
   useEffect(() => {
-    if (!open || phase !== "play") return;
-    if (!motionOn) {
-      setPhase("message");
-      return;
-    }
+    if (!open || phase !== "play" || !motionOn) return;
     const t = window.setTimeout(() => setPhase("message"), TRANSITION_MS);
     return () => window.clearTimeout(t);
   }, [open, phase, motionOn]);
@@ -97,9 +83,11 @@ export default function EndDayOverlay({
       document.body.style.overflow = prev;
       window.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, onClose]);
 
-  const now = new Date();
+  // 用跨零点滚动的 today：overlay 开着过午夜时，日期行不再显示昨天
+  const today = useToday();
+  const now = keyToDate(today);
   const dateLine = `${now.getFullYear()} 年 ${now.getMonth() + 1} 月 ${now.getDate()} 日 · 星期${WEEKDAY[now.getDay()]}`;
 
   const statsLine =

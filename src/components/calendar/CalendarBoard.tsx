@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useMemo, useState } from "react";
 import { daysBetween, useLab, type Todo } from "../../lib/lab";
 import { todayKey, useHabits, type Habit } from "../../lib/habits";
+import { keyToDate } from "../../lib/time";
+import { useToday } from "../../hooks/useToday";
 import { levelOf } from "../../lib/levels";
 import { uid, usePersisted } from "../../lib/storage";
 import { toast } from "../../lib/toast";
@@ -34,11 +36,10 @@ type Cell = {
   date: Date;
 };
 
-function monthGrid(year: number, month: number): Cell[] {
+function monthGrid(year: number, month: number, todayK: string): Cell[] {
   const cells: Cell[] = [];
   const first = new Date(year, month, 1);
   const lead = (first.getDay() + 6) % 7; // 周一=0
-  const todayK = todayKey();
 
   for (let i = lead; i > 0; i--) {
     const d = new Date(year, month, 1 - i);
@@ -128,13 +129,15 @@ export default function CalendarBoard() {
     {}
   );
 
-  const now = new Date();
+  const today = useToday();
+  const now = keyToDate(today);
   const [view, setView] = useState({ y: now.getFullYear(), m: now.getMonth() });
-  const [selectedKey, setSelectedKey] = useState(todayKey());
+  const [selectedKey, setSelectedKey] = useState(today);
   const [draft, setDraft] = useState("");
   const [kind, setKind] = useState<EventKind>("plan");
 
-  const cells = useMemo(() => monthGrid(view.y, view.m), [view]);
+  // 依赖 today：跨零点后"今天"高亮滚动到新的一天
+  const cells = useMemo(() => monthGrid(view.y, view.m, today), [view, today]);
   const monthEventCount = useMemo(
     () =>
       cells
@@ -142,8 +145,6 @@ export default function CalendarBoard() {
         .reduce((a, c) => a + (events[c.key]?.length ?? 0), 0),
     [cells, events]
   );
-
-  const todayK = todayKey();
 
   // 未完成待办按截止日分桶：月历色点 + 当日到期列表共用
   const openTodosByKey = useMemo(() => {
@@ -162,9 +163,17 @@ export default function CalendarBoard() {
     [cells, openTodosByKey]
   );
 
-  const selected = cells.find((c) => c.key === selectedKey) ?? {
-    ...mk(new Date(), true, todayKey()),
-  };
+  // 选中日直接从 selectedKey 派生（不依赖视图 cells）：翻月后详情面板仍显示已选日，
+  // 显示与 addEvent/removeEvent 的写入目标永远一致，不会出现"看着今天、写进昨天"
+  const selected = useMemo(() => {
+    const date = keyToDate(selectedKey);
+    return {
+      key: selectedKey,
+      day: date.getDate(),
+      date,
+      isToday: selectedKey === today,
+    };
+  }, [selectedKey, today]);
   const selectedEvents = events[selectedKey] ?? [];
   const selectedDone = (log[selectedKey] ?? [])
     .map((id) => defs.find((h) => h.id === id))
@@ -172,7 +181,7 @@ export default function CalendarBoard() {
 
   // OmniFocus Forecast 式：今天栏把逾期项置顶；另有这天开始的任务
   const selectedOverdue = selected.isToday
-    ? todos.filter((t) => !t.done && t.dueAt && daysBetween(todayK, t.dueAt) < 0)
+    ? todos.filter((t) => !t.done && t.dueAt && daysBetween(today, t.dueAt) < 0)
     : [];
   const selectedDue = openTodosByKey[selectedKey] ?? [];
   const selectedStarts = todos.filter(
@@ -191,9 +200,9 @@ export default function CalendarBoard() {
     });
 
   const backToToday = () => {
-    const n = new Date();
-    setView({ y: n.getFullYear(), m: n.getMonth() });
-    setSelectedKey(todayKey());
+    const d = keyToDate(today);
+    setView({ y: d.getFullYear(), m: d.getMonth() });
+    setSelectedKey(today);
   };
 
   const addEvent = () => {

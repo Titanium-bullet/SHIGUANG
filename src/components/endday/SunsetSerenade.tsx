@@ -122,7 +122,7 @@ export default function SunsetSerenade() {
     let stars: Star[] = [];
     let clouds: Cloud[] = [];
     let meteors: Meteor[] = [];
-    let birds = makeBirds();
+    const birds = makeBirds();
     let lastMeteor = 0;
     let moonSprite: HTMLCanvasElement | null = null;
 

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useScroll, useTransform } from "framer-motion";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { navigate } from "../lib/router";
 import { useSettings } from "../lib/settings";
 import { usePersisted } from "../lib/storage";
@@ -41,8 +41,11 @@ export default function Hero() {
   const scheme = SCHEMES[idx];
   const Art = scheme.Art;
 
-  const go = (d: number) =>
-    setSchemeKey(SCHEMES[(idx + d + SCHEMES.length) % SCHEMES.length].key);
+  const go = useCallback(
+    (d: number) =>
+      setSchemeKey(SCHEMES[(idx + d + SCHEMES.length) % SCHEMES.length].key),
+    [idx, setSchemeKey]
+  );
 
   // ←/→ 键盘切换背景方案（输入框/富文本内不拦截）
   useEffect(() => {
@@ -59,7 +62,7 @@ export default function Hero() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [idx]);
+  }, [idx, go]);
 
   const { scrollYProgress } = useScroll({
     target: ref,

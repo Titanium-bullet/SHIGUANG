@@ -1,6 +1,8 @@
 import { motion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { todayKey } from "../../lib/habits";
+import { daysBetween } from "../../lib/lab";
+import { lastNDays } from "../../lib/time";
 import { safeWrite, usePersisted, uid } from "../../lib/storage";
 import { kv } from "../../lib/store";
 import { useSettings } from "../../lib/settings";
@@ -81,8 +83,6 @@ function computeStats(treeId: string): TreeStats {
   }
 
   // 从种下之日起逐日统计（浇水日=手动点按钮记录的日期）
-  const [ly, lm, ld] = lastWater.split("-").map(Number);
-  const lastDate = new Date(ly, lm - 1, ld);
   const now = new Date();
   const today = todayKey();
 
@@ -121,16 +121,12 @@ function computeStats(treeId: string): TreeStats {
     } else break;
   }
 
-  const daysSinceWater = Math.floor(
-    (new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - lastDate.getTime()) / 86_400_000
-  );
+  // daysBetween 内部 Math.round，跨夏令时安全；此处语义 = 今天与最后浇水日相差几天
+  const daysSinceWater = daysBetween(lastWater, today);
 
-  const week: boolean[] = [];
-  for (let i = 6; i >= 0; i--) {
-    const d = new Date(now);
-    d.setDate(d.getDate() - i);
-    week.push((log[todayKey(d)] ?? []).includes(treeId));
-  }
+  const week: boolean[] = lastNDays(7, today).map(
+    (k) => (log[k] ?? []).includes(treeId)
+  );
 
   return {
     totalDays: myDays.length,
@@ -594,6 +590,9 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
     else raf = requestAnimationFrame(draw);
 
     return () => { cancelAnimationFrame(raf); window.removeEventListener("resize", resize); };
+    // 刻意不依赖 stats/decay：画布按挂载时快照绘制（trunkH 除外，见 draw 内），
+    // 统计变化由右侧面板刷新呈现，避免每次浇水整棵树重挂
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motionOn, replayStart, waterAnimKey, levels]);
 
   return <canvas ref={canvasRef} className="relative h-[24rem] w-full sm:h-[28rem]" />;
@@ -623,6 +622,8 @@ export default function HabitTree() {
   const selected = habits.find((h) => h.id === selectedId) ?? habits[0] ?? null;
   const stats = useMemo(
     () => (selected ? computeStats(selected.id) : null),
+    // statsTick 是刻意的缓存失效开关：computeStats 直读 kv（跨零点/浇水后推进重算）
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [selected, statsTick]
   );
 
@@ -651,27 +652,27 @@ export default function HabitTree() {
     toast("浇水 ✧ 树又长了一点");
   };
 
+  const wateredToday = stats?.wateredToday ?? false;
   const prevWatered = useRef(false);
   useEffect(() => {
-    if (!stats) return;
-    if (stats.wateredToday && !prevWatered.current) setWaterKey((k) => k + 1);
-    prevWatered.current = stats.wateredToday;
-  }, [stats?.wateredToday]);
+    if (wateredToday && !prevWatered.current) setWaterKey((k) => k + 1);
+    prevWatered.current = wateredToday;
+  }, [wateredToday]);
 
+  const totalDays = stats?.totalDays ?? 0;
   const prevStage = useRef(-1);
   useEffect(() => {
-    if (!stats) return;
-    const st = stageOf(stats.totalDays);
+    const st = stageOf(totalDays);
     if (prevStage.current >= 0 && st.min > prevStage.current) {
       toast(`你的树升到了「${st.label}」${st.emoji}`);
     }
     prevStage.current = st.min;
-  }, [stats?.totalDays]);
+  }, [totalDays]);
 
-  // 剧场进度跟踪（必须位于所有提前 return 之前，保证 hook 顺序稳定）
+  // 剧场进度跟踪（必须位于所有提前 return 之前，保证 hook 顺序稳定）。
+  // 进度归零在 startShowcase/jumpToShowcase 处理器里做，effect 只负责推进。
   useEffect(() => {
     if (!growthShow) return;
-    setShowcaseProgress(0);
     const t0 = growthShow;
     const id = window.setInterval(() => {
       const p = Math.min(1, (Date.now() - t0) / showcaseDuration);
@@ -787,6 +788,17 @@ export default function HabitTree() {
     const target = (day / 100) * showcaseDuration;
     setGrowthShow(Date.now() - target);
     setShowcaseProgress(day / 100);
+  };
+
+  // 进入/退出生长剧场（进度归零放在处理器里，effect 只推进）
+  const toggleShowcase = () => {
+    if (!motionOn) return;
+    if (growthShow) {
+      setGrowthShow(0);
+    } else {
+      setShowcaseProgress(0);
+      setGrowthShow(Date.now());
+    }
   };
 
   // 根据进度选当前字幕
@@ -1063,7 +1075,7 @@ export default function HabitTree() {
         </button>
 
         <button
-          onClick={() => motionOn && setGrowthShow((s) => (s ? 0 : Date.now()))}
+          onClick={toggleShowcase}
           className="glass rounded-2xl py-2.5 text-xs text-white/70 transition-all hover:border-emerald-300/40 hover:text-emerald-200"
         >
           {growthShow ? "✕ 退出剧场" : "▶ 从种子长到参天大树"}

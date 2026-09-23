@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useState } from "react";
 import { daysUntil, useLab, type Letter } from "../../lib/lab";
-import { formatDate, formatDateKey } from "../../lib/time";
+import { addDays, formatDate, formatDateKey, todayKey } from "../../lib/time";
 
 function isoDate(d: Date) {
   const p = (n: number) => String(n).padStart(2, "0");
@@ -125,7 +125,7 @@ export default function LettersPanel({ embedded = false }: { embedded?: boolean 
     return isoDate(d);
   });
 
-  const tomorrow = isoDate(new Date(Date.now() + 86_400_000));
+  const tomorrow = addDays(todayKey(), 1);
 
   const sorted = [...letters].sort((a, b) => {
     const aOpen = a.openedAt !== null;

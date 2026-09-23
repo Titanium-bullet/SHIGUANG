@@ -8,6 +8,7 @@ import {
   type TodoRepeat,
 } from "../../lib/lab";
 import { todayKey } from "../../lib/habits";
+import { addDays } from "../../lib/time";
 import { LEVELS, levelOf } from "../../lib/levels";
 import { toast } from "../../lib/toast";
 import { formatDateKey, relTime } from "../../lib/time";
@@ -117,7 +118,7 @@ export default function TodosPanel({ embedded = false }: { embedded?: boolean })
       return a.createdAt - b.createdAt;
     });
 
-  const quickKey = (n: number) => todayKey(new Date(Date.now() + n * 86_400_000));
+  const quickKey = (n: number) => addDays(todayK, n);
   const nextMonday = () => {
     const d = new Date();
     const add = ((8 - d.getDay()) % 7) || 7; // 今天是周一则顺延一周

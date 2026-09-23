@@ -27,6 +27,8 @@ export default function HabitEditor({
           why: o.why ?? h.why,
         };
       }
+      // 每次打开按当前 overrides 重建草稿（打开/关闭间 overrides 可能被别处改动）
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setDraft(d);
     }
   }, [open, overrides]);

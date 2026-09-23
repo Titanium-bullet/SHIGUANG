@@ -4,6 +4,8 @@ import { toast } from "../../lib/toast";
 import { uid, usePersisted } from "../../lib/storage";
 import { daysUntil } from "../../lib/lab";
 import { useMember } from "../../lib/membership";
+import { useToday } from "../../hooks/useToday";
+import { keyToDate } from "../../lib/time";
 
 type Goal = {
   id: string;
@@ -28,20 +30,23 @@ function deadlineLabel(key: string) {
 
 export default function Goals() {
   const { isPlus } = useMember();
+  const today = useToday();
   const [goals, setGoals] = usePersisted<Goal[]>("aurora-goals-v1", []);
   const [draft, setDraft] = useState("");
   const [draftDate, setDraftDate] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  // 轨道分配：截止越近轨道越靠内；无截止的排最外
+  // 轨道分配：截止越近轨道越靠内；无截止的排最外。
+  // daysUntil 显式传入 today 的零点：today 跨零点滚动后排序自动重算
   const ordered = useMemo(
     () =>
       [...goals].sort((a, b) => {
-        const da = a.deadline ? daysUntil(a.deadline) : Infinity;
-        const db = b.deadline ? daysUntil(b.deadline) : Infinity;
+        const now = keyToDate(today);
+        const da = a.deadline ? daysUntil(a.deadline, now) : Infinity;
+        const db = b.deadline ? daysUntil(b.deadline, now) : Infinity;
         return da - db;
       }),
-    [goals]
+    [goals, today]
   );
 
   const selected = goals.find((g) => g.id === selectedId) ?? null;
@@ -180,7 +185,7 @@ export default function Goals() {
               <input
                 type="date"
                 value={draftDate}
-                min={new Date().toISOString().slice(0, 10)}
+                min={today}
                 onChange={(e) => setDraftDate(e.target.value)}
                 className="h-10 flex-1 rounded-xl border border-white/10 bg-black/25 px-3 text-xs text-white/70 [color-scheme:dark] focus:border-fuchsia-400/50 focus:outline-none"
               />
@@ -258,7 +263,7 @@ export default function Goals() {
                 <input
                   type="date"
                   value={selected.deadline}
-                  min={new Date().toISOString().slice(0, 10)}
+                  min={today}
                   onChange={(e) =>
                     patch(selected.id, { deadline: e.target.value })
                   }

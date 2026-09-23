@@ -345,9 +345,17 @@ export function useTetris() {
   }, []);
 
   const ghost = useMemo(() => {
-    if (!state.current || state.status !== "playing") return null;
-    return { ...state.current, y: ghostY(state.board, state.current) };
-  }, [state.current, state.board, state.status]);
+    const cur = state.current;
+    if (!cur || state.status !== "playing") return null;
+    // 显式逐字段构造（编译器无法保留对 state.current 的展开记忆化）
+    return {
+      key: cur.key,
+      m: cur.m,
+      x: cur.x,
+      y: ghostY(state.board, cur),
+    };
+    // state（含 current piece）任何变化都需重算落点投影
+  }, [state]);
 
   const act = useCallback((action: Action) => {
     sound.unlock();

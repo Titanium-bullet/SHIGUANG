@@ -6,7 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { uid, usePersisted } from "./storage";
-import { todayKey } from "./habits";
+import { addDays, keyToDate, todayKey } from "./time";
 
 export type Idea = { id: string; text: string; createdAt: number };
 export type TodoLevel = 1 | 2 | 3 | 4;
@@ -267,8 +267,7 @@ export function daysUntil(unlockAt: string, now = new Date()): number {
 
 /** "YYYY-MM-DD" -> 当地零点时间戳 */
 function keyToTs(key: string): number {
-  const [y, m, d] = key.split("-").map(Number);
-  return new Date(y, m - 1, d).getTime();
+  return keyToDate(key).getTime();
 }
 
 /** 两个日期 key 相差的天数（b − a，负数表示 b 在 a 之前） */
@@ -280,17 +279,19 @@ export function daysBetween(aKey: string, bKey: string): number {
  * 重复任务的下一个出现日：从 fromKey 起严格顺延的第一个匹配日——
  * day=明天；week=下一个选中的星期几（未选则一周后）；month=下月同日（clamp 到月末）。
  * 从"今天"起算意味着补勾过期的旧任务也不会生成过去日期。
+ * 一律走 addDays 的 Date 构件运算，跨夏令时不会偏移。
  */
 export function nextRepeatKey(fromKey: string, repeat: TodoRepeat): string {
-  const from = keyToTs(fromKey);
-  if (repeat.unit === "day") return todayKey(new Date(from + 86_400_000));
+  if (repeat.unit === "day") return addDays(fromKey, 1);
   if (repeat.unit === "week") {
     const days = repeat.weekdays?.length ? repeat.weekdays : null;
+    // 未选星期几 = 任意（顺延一周），而不是退化成每天
+    if (!days) return addDays(fromKey, 7);
     for (let i = 1; i <= 7; i++) {
-      const d = new Date(from + i * 86_400_000);
-      if (!days || days.includes(d.getDay())) return todayKey(d);
+      const k = addDays(fromKey, i);
+      if (days.includes(keyToDate(k).getDay())) return k;
     }
-    return todayKey(new Date(from + 7 * 86_400_000));
+    return addDays(fromKey, 7);
   }
   const [y, m, d] = fromKey.split("-").map(Number);
   // new Date 的月份从 0 起算，传入 1 基的 m 正好落到下一个月

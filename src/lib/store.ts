@@ -18,7 +18,7 @@ function joinPath(base: string, name: string): string {
 }
 
 let fileMode = false;
-let mem = new Map<string, string>();
+const mem = new Map<string, string>();
 let dataDir = "";
 let saving: Promise<void> | null = null;
 let pendingRewrite = false;

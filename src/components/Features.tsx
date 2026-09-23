@@ -28,7 +28,7 @@ export default function Features() {
     if (!was) {
       const next = count + 1;
       if (next === defs.length) toast("全部完成 —— 今天是满分的一天 🏆");
-      else toast(`${title} ✓　${PRAISE[next % PRAISE.length]}`);
+      else toast(`${title} ✓ ${PRAISE[next % PRAISE.length]}`);
     }
   };
 

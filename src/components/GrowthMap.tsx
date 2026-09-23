@@ -1,21 +1,10 @@
 import { motion } from "framer-motion";
 import { useMemo } from "react";
-import { todayKey, useHabits } from "../lib/habits";
+import { useHabits } from "../lib/habits";
+import { useToday } from "../hooks/useToday";
+import { keyToDate, lastNDays } from "../lib/time";
 
 const WEEK_LABELS = ["日", "一", "二", "三", "四", "五", "六"];
-
-function makeDays(log: Record<string, string[]>, count: number) {
-  const end = new Date();
-  const start = new Date(end);
-  start.setDate(start.getDate() - (count - 1));
-
-  return Array.from({ length: count }, (_, i) => {
-    const date = new Date(start);
-    date.setDate(start.getDate() + i);
-    const key = todayKey(date);
-    return { key, date, completed: log[key] ?? [] };
-  });
-}
 
 function dateLabel(d: Date) {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
@@ -24,7 +13,17 @@ function dateLabel(d: Date) {
 /** 首页：最近 7 天打卡矩阵 */
 export default function GrowthMap() {
   const { log , defs } = useHabits();
-  const days = useMemo(() => makeDays(log, 7), [log]);
+  const today = useToday();
+  // 依赖 today：页面跨零点仍开着时矩阵滚动到新的一天
+  const days = useMemo(
+    () =>
+      lastNDays(7, today).map((key) => ({
+        key,
+        date: keyToDate(key),
+        completed: log[key] ?? [],
+      })),
+    [log, today]
+  );
 
   const activeDays = days.filter((d) => d.completed.length > 0).length;
   const weekTotal = days.reduce((a, d) => a + d.completed.length, 0);
@@ -80,7 +79,7 @@ export default function GrowthMap() {
               <tr>
                 <th className="w-32" />
                 {days.map((d) => {
-                  const isToday = d.key === todayKey();
+                  const isToday = d.key === today;
                   return (
                     <th key={d.key} className="px-1 pb-1 text-center">
                       <div

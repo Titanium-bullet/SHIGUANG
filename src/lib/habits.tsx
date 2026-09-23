@@ -2,12 +2,14 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useState,
   type ReactNode,
 } from "react";
+import { useToday } from "../hooks/useToday";
 import { usePersisted } from "./storage";
+// todayKey 的实现已迁到 lib/time.ts（日期原语统一入口），re-export 保持旧导入路径可用
+import { todayKey } from "./time";
+export { todayKey };
 
 export type Habit = {
   id: string;
@@ -105,29 +107,16 @@ export function useHabits() {
   return c;
 }
 
-export function todayKey(d = new Date()) {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 const KEY = "aurora-habits-v1";
 
 export function HabitProvider({ children }: { children: ReactNode }) {
-  const [today, setToday] = useState(todayKey);
+  // 跨零点滚动：页面开着过午夜时 today 翻到新的一天，打卡才不会记到昨天
+  const today = useToday();
   const [overrides, setOverrides] = usePersisted<
     Record<string, HabitOverride>
   >("aurora-habits-custom-v1", {});
   // 走 usePersisted：获得损坏保护、写失败警告与多标签同步
   const [log, setLog] = usePersisted<Log>(KEY, {});
-
-  // 页面跨零点仍开着时，让 today 滚动到新的一天，打卡才不会记到昨天
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      const k = todayKey();
-      setToday((cur) => (cur === k ? cur : k));
-    }, 30_000);
-    return () => window.clearInterval(t);
-  }, []);
 
   const done = useMemo(() => log[today] ?? [], [log, today]);
 
@@ -141,12 +130,12 @@ export function HabitProvider({ children }: { children: ReactNode }) {
         return { ...prev, [today]: next };
       });
     },
-    [today]
+    [today, setLog]
   );
 
   const reset = useCallback(() => {
     setLog((prev) => ({ ...prev, [today]: [] }));
-  }, [today]);
+  }, [today, setLog]);
 
   // streak: consecutive days (ending today or yesterday) with >= 1 completion
   const streak = useMemo(() => {

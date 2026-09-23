@@ -20,11 +20,14 @@ const BANDS: Band[] = [
   { y: 0.23, amp: 0.04, wl: 0.9, sp: 0.0002, h: 0.4, c1: [167, 139, 250], c2: [34, 211, 238], alpha: 0.3 },
 ];
 
+// 随机种子取模块级常量：渲染期保持纯净（StrictMode 双渲染也不会换种子）
+const SEED = Math.random() * 100;
+
 /** 方案一：极光帷幕——多层正弦干涉的发光光带，随鼠标轻微起伏 */
 export default function AuroraVeil() {
   const { motionOn } = useSettings();
   const mouse = useMouseParallax();
-  const seed = useRef(Math.random() * 100);
+  const seed = useRef(SEED);
 
   const ref = useArtLoop((ctx, w, h, t) => {
     easeMouse(mouse.current);

@@ -79,13 +79,18 @@ export default function CommandPalette() {
     };
   }, []);
 
+  // 打开时聚焦输入框（重置逻辑在 close() 里：关闭即清空，下次打开必然干净）
   useEffect(() => {
-    if (open) {
-      setQuery("");
-      setCursor(0);
-      window.setTimeout(() => inputRef.current?.focus(), 60);
-    }
+    if (!open) return;
+    const t = window.setTimeout(() => inputRef.current?.focus(), 60);
+    return () => window.clearTimeout(t);
   }, [open]);
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    setCursor(0);
+  };
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -95,10 +100,8 @@ export default function CommandPalette() {
     );
   }, [query]);
 
-  useEffect(() => setCursor(0), [query]);
-
   const fire = (it: Item) => {
-    setOpen(false);
+    close();
     it.run();
   };
 
@@ -125,7 +128,7 @@ export default function CommandPalette() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          onClick={() => setOpen(false)}
+          onClick={close}
           className="fixed inset-0 z-[80] flex items-start justify-center bg-black/60 p-4 pt-[16vh] backdrop-blur-sm"
         >
           <motion.div
@@ -141,7 +144,10 @@ export default function CommandPalette() {
               <input
                 ref={inputRef}
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setCursor(0); // 输入变化后高亮回到第一项
+                }}
                 onKeyDown={onInputKey}
                 placeholder="搜索页面或动作…"
                 className="flex-1 bg-transparent text-sm text-white/90 placeholder:text-white/30 focus:outline-none"
