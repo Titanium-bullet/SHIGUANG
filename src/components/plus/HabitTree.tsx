@@ -971,6 +971,9 @@ export default function HabitTree() {
               className="rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-400 py-3 text-sm font-medium text-black shadow-[0_0_20px_rgba(52,211,153,0.35)] transition-all hover:scale-[1.02]"
             >
               🌱 种下你的第一棵树
+              {!isPlus && (
+                <span className="ml-1.5 text-[9px] text-amber-300/80">Plus</span>
+              )}
             </button>
           )}
 
