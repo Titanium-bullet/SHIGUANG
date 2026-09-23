@@ -12,24 +12,40 @@ const LAST_BACKUP_KEY = "aurora-last-backup-v1";
 const BACKUP_SNOOZE_KEY = "aurora-backup-remind-snooze-v1";
 const WEEK_MS = 7 * 86_400_000;
 
-/** 属于用户真实数据的 key 片段（配置类 key 不算数，不触发备份提醒） */
-const DATA_KEY_PARTS = [
-  "todos",
-  "ideas",
-  "letters",
-  "moods",
-  "reviews",
-  "wishes",
-  "habits",
-  "daylog",
-  "daynotes",
-  "cal",
-  "goals",
-  "focus",
-  "tree-log",
-  "tree-water",
-  "year-",
-];
+/** 真实用户数据的 key（精确匹配；配置与元信息 key 不算数，不触发备份提醒） */
+const DATA_KEYS = new Set([
+  "aurora-habits-v1",
+  "aurora-habits-custom-v1",
+  "aurora-todos-v1",
+  "aurora-ideas-v1",
+  "aurora-letters-v1",
+  "aurora-moods-v1",
+  "aurora-reviews-v1",
+  "aurora-wishes-v1",
+  "aurora-daylog-v1",
+  "aurora-daynotes-v1",
+  "aurora-cal-v1",
+  "aurora-goals-v1",
+  "aurora-focus-v1",
+  "aurora-tree-habits-v1",
+  "aurora-tree-log-v1",
+  "aurora-tree-water-v1",
+]);
+/** 按年分 key 的真实数据（前缀匹配） */
+const DATA_KEY_PREFIXES = ["aurora-year-"];
+
+/** 不随备份导出的本地元信息（备份节奏 / 提醒暂停 / 一次性迁移 flag） */
+const META_KEYS = new Set([
+  "aurora-last-backup-v1",
+  "aurora-backup-remind-snooze-v1",
+  "aurora-restore-dismissed",
+  "aurora-focus-presets-migrated",
+]);
+
+function isDataKey(k: string): boolean {
+  if (DATA_KEYS.has(k)) return true;
+  return DATA_KEY_PREFIXES.some((p) => k.startsWith(p));
+}
 
 function markBackedUp() {
   safeWrite(LAST_BACKUP_KEY, String(Date.now()));
@@ -43,7 +59,7 @@ function markBackedUp() {
 export function hasRealData() {
   for (const k of kv.keys()) {
     if (!k.startsWith(PREFIX)) continue;
-    if (!DATA_KEY_PARTS.some((p) => k.includes(p))) continue;
+    if (!isDataKey(k)) continue;
     try {
       const v = JSON.parse(kv.get(k) ?? "null");
       if (v == null) continue;
@@ -111,6 +127,7 @@ function collectData() {
   let count = 0;
   for (const k of kv.keys()) {
     if (!k.startsWith(PREFIX)) continue;
+    if (META_KEYS.has(k)) continue;
     try {
       data[k] = JSON.parse(kv.get(k) ?? "null");
       count++;

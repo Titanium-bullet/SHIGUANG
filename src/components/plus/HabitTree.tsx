@@ -253,8 +253,8 @@ const barkRamp = Array.from({ length: RAMP_STEPS }, (_, i) => ({
   light: mixC(C_BARK_LIGHT, C_BARK_DEAD, i / (RAMP_STEPS - 1)),
 }));
 
-function TreeCanvas({ stats, replayStart, waterAnimKey }: {
-  stats: TreeStats; replayStart: number | null; waterAnimKey: number;
+function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
+  stats: TreeStats; replayStart: number | null; waterAnimKey: number; replayMs: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const { motionOn } = useSettings();
@@ -262,6 +262,10 @@ function TreeCanvas({ stats, replayStart, waterAnimKey }: {
   const randRef = useRef(mulberry32(20260829));
   const levels = Math.min(9, 4 + Math.floor(stats.maxStreak / 10));
   if (!treeRef.current) treeRef.current = buildTree(levels, randRef.current);
+
+  // 剧场播放时长经 ref 读取：切速度时不重建动画循环，draw 每帧取最新值
+  const replayMsRef = useRef(replayMs);
+  replayMsRef.current = replayMs;
 
   const decay = stats.dead ? 0
     : stats.parched ? Math.max(0.25, 1 - (stats.daysSinceWater - 3) * 0.07) : 1;
@@ -443,7 +447,10 @@ function TreeCanvas({ stats, replayStart, waterAnimKey }: {
       ctx.translate(cx, cy);
       ctx.rotate(Math.sin(p * Math.PI) * 0.3 - 0.15);
       ctx.strokeStyle = "rgba(180,200,220,0.8)"; ctx.lineWidth = 2; ctx.lineCap = "round";
-      ctx.beginPath(); ctx.roundRect?.(-12, -8, 20, 16, 3) ?? ctx.strokeRect(-12, -8, 20, 16);
+      ctx.beginPath();
+      // roundRect 存在时返回 undefined，不能用 ?? 回退（会恒走回退把壶身画两遍）
+      if (ctx.roundRect) ctx.roundRect(-12, -8, 20, 16, 3);
+      else ctx.strokeRect(-12, -8, 20, 16);
       ctx.stroke();
       ctx.beginPath(); ctx.moveTo(8, -4); ctx.lineTo(18, -10); ctx.stroke();
       ctx.beginPath(); ctx.arc(-4, 0, 8, Math.PI * 0.5, Math.PI * 1.5); ctx.stroke();
@@ -459,9 +466,9 @@ function TreeCanvas({ stats, replayStart, waterAnimKey }: {
 
     const draw = (t: number) => {
       ctx.clearRect(0, 0, w, h);
-      // growth: 从 replayStart（时间戳）到 8s 后完成，与进度条同步
+      // growth: 从 replayStart（时间戳）到剧场时长后完成，与进度条同步
       const growth = replayStart !== null
-        ? Math.max(0, Math.min(1, (Date.now() - replayStart) / 8000)) ** 0.5
+        ? Math.max(0, Math.min(1, (Date.now() - replayStart) / replayMsRef.current)) ** 0.5
         : 1;
 
       const trunkH = (0.08 + Math.min(stats.totalDays, 365) / 365 * 0.3) * h * growth;
@@ -854,6 +861,7 @@ export default function HabitTree() {
           stats={showcaseStats}
           replayStart={growthShow || null}
           waterAnimKey={waterKey}
+          replayMs={showcaseDuration}
         />
 
         {/* 剧场字幕 + 进度 */}

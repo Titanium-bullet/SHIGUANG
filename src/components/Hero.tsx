@@ -44,11 +44,16 @@ export default function Hero() {
   const go = (d: number) =>
     setSchemeKey(SCHEMES[(idx + d + SCHEMES.length) % SCHEMES.length].key);
 
-  // ←/→ 键盘切换背景方案（输入框内不拦截）
+  // ←/→ 键盘切换背景方案（输入框/富文本内不拦截）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.tagName === "INPUT" || el.tagName === "TEXTAREA") return;
+      if (
+        el.tagName === "INPUT" ||
+        el.tagName === "TEXTAREA" ||
+        el.isContentEditable
+      )
+        return;
       if (e.key === "ArrowLeft") go(-1);
       if (e.key === "ArrowRight") go(1);
     };

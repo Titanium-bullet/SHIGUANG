@@ -311,6 +311,9 @@ export default function Flow() {
   const [endAt, setEndAt] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [startedAt, setStartedAt] = useState(0);
+  // 暂停计时：pausedAt 记最近一次暂停时刻，pausedTotal 累计暂停总时长（结束记录时扣除）
+  const [pausedAt, setPausedAt] = useState(0);
+  const [pausedTotal, setPausedTotal] = useState(0);
 
   // 预设（全部可删）
   const [presets, setPresets] = usePersisted<number[]>(
@@ -384,6 +387,8 @@ export default function Flow() {
         setCelebrating(true);
         window.setTimeout(() => setCelebrating(false), 2600);
         toast(`专注 ${preset} 分钟完成 ✨ 干得漂亮`);
+        // 专注已自然完成，挽留弹窗（若有）已过时：关掉，防止后续误点造成双记
+        setConfirm(null);
         setPhase("idle");
         setRemaining(0);
         return;
@@ -413,11 +418,15 @@ export default function Flow() {
   const start = () => {
     if (!isPlus) return redirectToPlus("专注星核");
     ensureAudio(); // 用户手势内解锁音频
-    if (phase === "idle") {
+    if (phase === "idle" || remaining <= 0) {
+      // 全新一段；remaining<=0 的 paused 残局（倒计时已走完）也按重开处理，
+      // 绝不能用负数 remaining 拼出过去的 endAt（会导致完成分支双记）
       setRemaining(total);
       setEndAt(Date.now() + total);
       setStartedAt(Date.now());
+      setPausedTotal(0);
     } else {
+      setPausedTotal((p) => p + (Date.now() - pausedAt));
       setEndAt(Date.now() + remaining);
     }
     setPhase("running");
@@ -434,12 +443,17 @@ export default function Flow() {
   };
 
   const doPause = () => {
-    setRemaining(endAt - Date.now());
+    // 钳为非负：倒计时恰好在弹窗期间走完时，避免把负数 remaining 带进后续续跑
+    setRemaining(Math.max(0, endAt - Date.now()));
+    setPausedAt(Date.now());
     setPhase("paused");
   };
 
   const stopEarly = () => {
-    const ms = Date.now() - startedAt;
+    // 实际专注 = 总时长 - 暂停累计（含弹窗期间仍处 paused 的尾段）
+    const pausedMs =
+      pausedTotal + (phase === "paused" ? Date.now() - pausedAt : 0);
+    const ms = Date.now() - startedAt - pausedMs;
     if (ms >= 60_000) {
       finish(Math.round(ms / 60_000));
       toast(`记录了 ${Math.round(ms / 60_000)} 分钟专注`);

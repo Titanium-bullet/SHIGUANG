@@ -33,6 +33,8 @@ export type Todo = {
   dueAt?: string;
   /** 重复规则：完成后自动生成下一次 */
   repeat?: TodoRepeat;
+  /** 由重复任务完成后自动生成的下一次条目回指来源（取消勾选时据此撤销副本） */
+  spawnedFrom?: string;
 };
 export type Letter = {
   id: string;
@@ -139,6 +141,7 @@ export function LabProvider({ children }: { children: ReactNode }) {
               id: uid(),
               done: false,
               createdAt: Date.now(),
+              spawnedFrom: t.id,
               ...(t.startAt ? { startAt: nextKey } : null),
               ...(t.dueAt ? { dueAt: nextKey } : null),
             };
@@ -146,6 +149,12 @@ export function LabProvider({ children }: { children: ReactNode }) {
               ...prev.map((x) => (x.id === id ? { ...x, done: true } : x)),
               next,
             ];
+          }
+          if (t.done && t.repeat) {
+            // 撤销完成：一并移除当时自动生成的下一次副本，避免同一重复任务两条并存
+            return prev
+              .filter((x) => x.spawnedFrom !== id)
+              .map((x) => (x.id === id ? { ...x, done: false } : x));
           }
           return prev.map((x) => (x.id === id ? { ...x, done: !x.done } : x));
         }),

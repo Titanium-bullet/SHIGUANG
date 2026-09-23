@@ -271,9 +271,19 @@ export function useTetris() {
     };
 
     const onDown = (e: KeyboardEvent) => {
-      const k = e.key;
+      // 输入框/富文本内不劫持按键：空格与方向键属于正被输入的内容
+      const t = e.target as HTMLElement | null;
       if (
-        ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", " ", "z", "Z", "c", "C", "p", "P"].includes(k)
+        t?.closest(
+          "input, textarea, select, [contenteditable=''], [contenteditable='true']"
+        )
+      )
+        return;
+      const k = e.key;
+      // 只在游戏进行中拦下会滚动页面的按键；idle/paused/rest 不挡
+      if (
+        stateRef.current.status === "playing" &&
+        ["ArrowLeft", "ArrowRight", "ArrowDown", "ArrowUp", " ", "z", "Z", "c", "C"].includes(k)
       ) {
         e.preventDefault();
       }
