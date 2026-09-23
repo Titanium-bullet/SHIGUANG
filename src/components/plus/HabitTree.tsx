@@ -399,7 +399,8 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
     // 成熟度（0→1，满 365 天）：树干上限、枝长占比、枝条粗细都随它加宽，
     // 参天大树明显更宽，幼树保持纤细
     const _maturity = Math.min(stats.totalDays, 365) / 365;
-    const _branchLenK = 0.46 + _maturity * 0.14;
+    // 纵向略收敛 + 画布加高（26/32rem）：树冠更宽的同时保证树顶不被画布裁掉
+    const _branchLenK = 0.44 + _maturity * 0.1;
     const _branchWK = 1 + _maturity * 0.3;
     // wither: 0=健康 → 1=完全枯死（daysSinceWater 0→14 映射）
     const _wither = _stats.dead ? 1
@@ -586,7 +587,7 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
         : 1;
 
       const maturity = _maturity;
-      const trunkH = (0.08 + maturity * 0.3) * h * growth;
+      const trunkH = (0.08 + maturity * 0.27) * h * growth;
       // 参天大树更宽：树干上限 24→34、增速 0.035→0.07（刚种下时仍是 9 宽的细苗）
       const trunkW = Math.min(34, 9 + stats.totalDays * 0.07) * growth;
       const trunkBase = h - 24;
@@ -715,7 +716,7 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [motionOn, replayStart, waterAnimKey, levels]);
 
-  return <canvas ref={canvasRef} className="relative h-[24rem] w-full sm:h-[28rem]" />;
+  return <canvas ref={canvasRef} className="relative h-[26rem] w-full sm:h-[32rem]" />;
 }
 
 /* ============ 主组件 ============ */
