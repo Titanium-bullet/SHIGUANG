@@ -1,6 +1,5 @@
 import { motion, useScroll, useTransform } from "framer-motion";
 import { useRef, type ReactNode } from "react";
-import w3 from "../../public/images/work-3.jpg";
 import CalmTetris from "../components/calm-tetris/CalmTetris";
 import Flow from "../components/playground/Flow";
 import Goals from "../components/playground/Goals";
@@ -22,7 +21,7 @@ function Header() {
       className="noise relative flex h-[40vh] min-h-[320px] items-center justify-center overflow-hidden"
     >
       <motion.img
-        src={w3}
+        src="/images/work-3.jpg"
         alt=""
         style={{ y: imgY }}
         className="absolute inset-0 h-[124%] w-full object-cover opacity-50"

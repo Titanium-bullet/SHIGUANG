@@ -1,6 +1,5 @@
 import { motion, useScroll, useTransform } from "framer-motion";
 import { useRef } from "react";
-import w1 from "../../public/images/work-1.jpg";
 import Showcase from "../components/Showcase";
 
 function Header() {
@@ -19,7 +18,7 @@ function Header() {
       className="noise relative flex h-[46vh] min-h-[360px] items-center justify-center overflow-hidden"
     >
       <motion.img
-        src={w1}
+        src="/images/work-1.jpg"
         alt=""
         style={{ y: imgY }}
         className="absolute inset-0 h-[124%] w-full object-cover opacity-60"

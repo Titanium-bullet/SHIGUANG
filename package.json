@@ -1,12 +1,13 @@
 {
-  "name": "react-vite-tailwind",
+  "name": "shiguang",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
     "app:frontend": "vite --port 5190 --strictPort",
     "app": "tauri dev",
     "app:build": "tauri build"
