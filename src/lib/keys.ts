@@ -36,6 +36,14 @@ export const KEYS = {
   treeHabits: { key: "aurora-tree-habits-v1", kind: "data", schema: 1 },
   treeLog: { key: "aurora-tree-log-v1", kind: "data", schema: 1 },
   treeWater: { key: "aurora-tree-water-v1", kind: "data", schema: 1 },
+  /** 时光板：{ events, overrides, reports }（首页交互式时间表） */
+  timetable: { key: "aurora-timetable-v1", kind: "data", schema: 1 },
+  /** 正念休息：完成的练习会话记录 */
+  mindfulSessions: { key: "aurora-mindful-sessions-v1", kind: "data", schema: 1 },
+  /** 正念休息：感恩练习的写作存档 */
+  mindfulGratitude: { key: "aurora-mindful-gratitude-v1", kind: "data", schema: 1 },
+  /** 正念休息：自我关怀练习的写作存档 */
+  mindfulCompassion: { key: "aurora-mindful-selfcompassion-v1", kind: "data", schema: 1 },
 
   // ---- 本机偏好 ----
   focusPresets: { key: "aurora-focus-presets-v1", kind: "config", schema: 1 },
@@ -43,6 +51,9 @@ export const KEYS = {
   motion: { key: "aurora-motion-v1", kind: "config" },
   /** 接支付时升版本存票据/凭证（项目定位§2），当前仅本地布尔 */
   plus: { key: "aurora-plus-v1", kind: "config", schema: 1 },
+
+  /** 正念休息设置（时长/呼吸节奏/启用活动/收藏） */
+  mindfulSettings: { key: "aurora-mindful-settings-v1", kind: "config", schema: 1 },
 
   // ---- 元信息 ----
   lastBackup: { key: "aurora-last-backup-v1", kind: "meta" },

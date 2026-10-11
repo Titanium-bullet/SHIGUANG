@@ -6,6 +6,7 @@ import Goals from "../components/playground/Goals";
 import HabitTree from "../components/plus/HabitTree";
 import LockedGate from "../components/plus/LockedGate";
 import MemberCard from "../components/plus/MemberCard";
+import MindfulBreak from "../components/plus/mindful/MindfulBreak";
 
 function Header() {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -54,7 +55,7 @@ function Header() {
           transition={{ duration: 0.7, delay: 0.45 }}
           className="mt-5 max-w-md text-sm leading-relaxed text-white/55"
         >
-          会员专属的拓展功能：守住专注、点亮目标、养一棵树，
+          会员专属的拓展功能：守住专注、点亮目标、养一棵树、正念暂停，
           再玩一局不用赢的方块。持续点亮中。
         </motion.p>
       </div>
@@ -149,6 +150,17 @@ export default function Playground() {
       >
         <LockedGate>
           <CalmTetris />
+        </LockedGate>
+      </Section>
+
+      <Section
+        index="05"
+        en="Mindful Break"
+        name="正念休息"
+        desc="一个纯休息计时器：开始后按你的时长自动挑选一项正念练习——呼吸、接地、感恩写作、身体扫描……没有打卡压力，休息本身就是全部任务。"
+      >
+        <LockedGate>
+          <MindfulBreak />
         </LockedGate>
       </Section>
     </>

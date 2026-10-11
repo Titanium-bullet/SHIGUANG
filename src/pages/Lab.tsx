@@ -1,6 +1,7 @@
 import { motion, useScroll, useTransform } from "framer-motion";
 import { useRef } from "react";
 import Showcase from "../components/Showcase";
+import WaterPalette from "../components/water-palette/WaterPalette";
 
 function Header() {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -62,11 +63,41 @@ function Header() {
   );
 }
 
+/** 页面底部的彩蛋小游戏：调·色盘 */
+function PaletteSection() {
+  return (
+    <section className="relative mx-auto max-w-6xl px-6 pb-28 pt-6">
+      <motion.div
+        initial={{ opacity: 0, y: 30 }}
+        whileInView={{ opacity: 1, y: 0 }}
+        viewport={{ once: true, margin: "-80px" }}
+        transition={{ duration: 0.7 }}
+        className="mb-10 flex flex-wrap items-end justify-between gap-6"
+      >
+        <div>
+          <p className="mb-3 text-xs tracking-[0.4em] text-white/35 uppercase">
+            彩蛋 · SHIGUANG PALETTE
+          </p>
+          <h2 className="font-display text-3xl font-black tracking-tight text-white sm:text-4xl">
+            拾光<span className="text-gradient animate-gradient">调色盘</span>
+          </h2>
+        </div>
+        <p className="max-w-sm text-sm leading-relaxed text-white/45">
+          圆盘上六格颜料、两支试管。点颜料装杯、拖到盘心倒入，蓝加黄是绿——
+          空管还能把颜色吸回去，调出的色码一键复制。
+        </p>
+      </motion.div>
+      <WaterPalette />
+    </section>
+  );
+}
+
 export default function Lab() {
   return (
     <>
       <Header />
       <Showcase />
+      <PaletteSection />
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-export type Route = "home" | "lab" | "year" | "new";
+export type Route = "home" | "lab" | "year" | "new" | "timetable";
 
 const ROUTES: Record<string, Route> = {
   "": "home",
@@ -8,6 +8,7 @@ const ROUTES: Record<string, Route> = {
   "/lab": "lab",
   "/year": "year",
   "/new": "new",
+  "/timetable": "timetable",
 };
 
 function parseHash(): Route {
