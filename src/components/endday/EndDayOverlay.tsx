@@ -56,12 +56,30 @@ export default function EndDayOverlay({
   const [phase, setPhase] = useState<"play" | "message">("play");
   // 「再看一遍」时递增，驱动日落转场重播
   const [playId, setPlayId] = useState(0);
+  // WebKit（WKWebView/Safari）在窗口跨桌面空间切换或被完全遮挡后，
+  // fixed 浮层的合成层可能保留视觉但命中测试区域失效——看得见、点不着。
+  // 重新可见/聚焦时递增 epoch 强制重建浮层子树，刷新合成与命中测试。
+  const [focusEpoch, setFocusEpoch] = useState(0);
 
   // 打开时回到转场阶段（同步重置一次，代价一次额外渲染；关动画时直接进寄语）
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 每次打开需把持久挂载的 overlay 拨回初始阶段
     if (open) setPhase(motionOn ? "play" : "message");
   }, [open, motionOn]);
+
+  // 浮层打开期间，窗口焦点/可见性恢复时重建子树（修复跨空间切换后点不动的问题）
+  useEffect(() => {
+    if (!open) return;
+    const refresh = () => {
+      if (!document.hidden) setFocusEpoch((n) => n + 1);
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [open]);
 
   // 转场时长后进入寄语阶段
   useEffect(() => {
@@ -102,6 +120,7 @@ export default function EndDayOverlay({
     <AnimatePresence>
       {open && (
         <motion.div
+          key={focusEpoch}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -174,12 +193,8 @@ export default function EndDayOverlay({
                     </motion.div>
                   ))}
 
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    transition={{ duration: 0.8, delay: 3.4 }}
-                    className="mt-10 flex items-center gap-4"
-                  >
+                  {/* 按钮行不做延迟入场：动画重播/子树重建期间也始终可见可点 */}
+                  <div className="mt-10 flex items-center gap-4">
                     <button
                       onClick={onClose}
                       className="animate-gradient rounded-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-cyan-400 px-8 py-3 text-sm font-semibold text-white shadow-[0_0_28px_rgba(124,58,237,0.4)] transition-transform duration-300 hover:scale-105"
@@ -197,7 +212,7 @@ export default function EndDayOverlay({
                         再看一遍
                       </button>
                     )}
-                  </motion.div>
+                  </div>
                 </div>
               </motion.div>
             )}
