@@ -36,7 +36,9 @@ export default function StarRiver() {
   const { motionOn } = useSettings();
   const mouse = useMouseParallax();
   const stars = useRef(makeStars());
-  const pts = useRef<{ x: number; y: number; s: Star }[]>([]);
+  // 每帧的星子坐标复用同一对 typed array，避免 150 个小对象/帧的分配
+  const xs = useRef(new Float64Array(0));
+  const ys = useRef(new Float64Array(0));
 
   const ref = useArtLoop((ctx, w, h, t, dt) => {
     easeMouse(mouse.current);
@@ -53,8 +55,15 @@ export default function StarRiver() {
     const y1 = -0.1 * h;
     const bow = 0.22; // 弓形弯曲幅度
 
-    pts.current.length = 0;
-    for (const s of stars.current) {
+    const N = stars.current.length;
+    if (xs.current.length !== N) {
+      xs.current = new Float64Array(N);
+      ys.current = new Float64Array(N);
+    }
+    const X = xs.current;
+    const Y = ys.current;
+    for (let i = 0; i < N; i++) {
+      const s = stars.current[i];
       if (dt > 0) {
         s.p += s.speed * dt;
         if (s.p > 1) {
@@ -63,40 +72,40 @@ export default function StarRiver() {
         }
       }
       const bowOff = Math.sin(s.p * Math.PI) * bow * s.lane;
-      const x = x0 + (x1 - x0) * s.p + (y1 - y0) * bowOff + ox;
-      const y = y0 + (y1 - y0) * s.p - (x1 - x0) * bowOff + oy;
-      pts.current.push({ x, y, s });
+      X[i] = x0 + (x1 - x0) * s.p + (y1 - y0) * bowOff + ox;
+      Y[i] = y0 + (y1 - y0) * s.p - (x1 - x0) * bowOff + oy;
     }
 
     // 近邻连线（星座感）
     const LINK = 64;
-    for (let i = 0; i < pts.current.length; i++) {
-      const a = pts.current[i];
-      for (let j = i + 1; j < pts.current.length; j++) {
-        const b = pts.current[j];
-        const dx = a.x - b.x;
-        const dy = a.y - b.y;
+    for (let i = 0; i < N; i++) {
+      const ax = X[i];
+      const ay = Y[i];
+      for (let j = i + 1; j < N; j++) {
+        const dx = ax - X[j];
+        const dy = ay - Y[j];
         const d2 = dx * dx + dy * dy;
         if (d2 < LINK * LINK) {
           const alpha = (1 - Math.sqrt(d2) / LINK) * 0.16;
           ctx.strokeStyle = `rgba(148,163,255,${alpha})`;
           ctx.lineWidth = 0.7;
           ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
+          ctx.moveTo(ax, ay);
+          ctx.lineTo(X[j], Y[j]);
           ctx.stroke();
         }
       }
     }
 
     // 星子
-    for (const { x, y, s } of pts.current) {
+    for (let i = 0; i < N; i++) {
+      const s = stars.current[i];
       const twinkle = 0.55 + 0.45 * Math.sin(t * s.tw + s.ph);
       const [cr, cg, cb] = s.color;
       const alpha = 0.28 + twinkle * 0.6;
       ctx.fillStyle = `rgba(${cr},${cg},${cb},${alpha})`;
       ctx.beginPath();
-      ctx.arc(x, y, s.size, 0, Math.PI * 2);
+      ctx.arc(X[i], Y[i], s.size, 0, Math.PI * 2);
       ctx.fill();
     }
 

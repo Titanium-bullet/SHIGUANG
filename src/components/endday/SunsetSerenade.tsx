@@ -336,10 +336,16 @@ export default function SunsetSerenade() {
     };
     raf = requestAnimationFrame(tick);
 
-    const onResize = resize;
+    // resize 防抖：每次都会重建星星/云/月牙精灵，拖拽窗口时别每秒做几十次
+    let resizeTimer = 0;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(resize, 150);
+    };
     window.addEventListener("resize", onResize);
     return () => {
       cancelAnimationFrame(raf);
+      window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
     };
   }, []);

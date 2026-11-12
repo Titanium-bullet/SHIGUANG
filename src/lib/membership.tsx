@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { KEYS } from "./keys";
 import { usePersisted } from "./storage";
 
@@ -25,15 +25,15 @@ export function useMember() {
 export function MemberProvider({ children }: { children: ReactNode }) {
   const [isPlus, setIsPlus] = usePersisted<boolean>(KEYS.plus.key, false);
 
-  return (
-    <MemberContext.Provider
-      value={{
-        isPlus,
-        activate: () => setIsPlus(true),
-        deactivate: () => setIsPlus(false),
-      }}
-    >
-      {children}
-    </MemberContext.Provider>
+  // value 引用稳定：任何父级渲染不再让全部 useMember 消费者跟着重渲染
+  const value = useMemo(
+    () => ({
+      isPlus,
+      activate: () => setIsPlus(true),
+      deactivate: () => setIsPlus(false),
+    }),
+    [isPlus, setIsPlus]
   );
+
+  return <MemberContext.Provider value={value}>{children}</MemberContext.Provider>;
 }

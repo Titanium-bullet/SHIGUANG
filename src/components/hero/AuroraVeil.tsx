@@ -28,6 +28,9 @@ export default function AuroraVeil() {
   const { motionOn } = useSettings();
   const mouse = useMouseParallax();
   const seed = useRef(SEED);
+  // 各光带逐帧复用同一对坐标数组（光带按序绘制，互不覆盖），避免 4×91 个元组/帧
+  const xs = useRef(new Float64Array(0));
+  const ys = useRef(new Float64Array(0));
 
   const ref = useArtLoop((ctx, w, h, t) => {
     easeMouse(mouse.current);
@@ -37,16 +40,22 @@ export default function AuroraVeil() {
     ctx.globalCompositeOperation = "lighter";
 
     const steps = 90;
+    if (xs.current.length !== steps + 1) {
+      xs.current = new Float64Array(steps + 1);
+      ys.current = new Float64Array(steps + 1);
+    }
+    const X = xs.current;
+    const Y = ys.current;
     for (const b of BANDS) {
       const phase = t * b.sp + seed.current;
-      const pts: [number, number][] = [];
       for (let i = 0; i <= steps; i++) {
         const x = (i / steps) * w;
         const wave =
           Math.sin(x * 0.0016 * b.wl + phase) * b.amp +
           Math.sin(x * 0.0037 * b.wl - phase * 1.7) * b.amp * 0.55 +
           Math.sin(x * 0.0007 + phase * 0.4) * b.amp * 0.8;
-        pts.push([x, h * (b.y + wave + my)]);
+        X[i] = x;
+        Y[i] = h * (b.y + wave + my);
       }
 
       // 顶部亮边颜色随时间在 c1/c2 间流动
@@ -62,11 +71,11 @@ export default function AuroraVeil() {
       grad.addColorStop(1, "rgba(0,0,0,0)");
 
       ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i <= steps; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.moveTo(X[0], Y[0]);
+      for (let i = 1; i <= steps; i++) ctx.lineTo(X[i], Y[i]);
       for (let i = steps; i >= 0; i--) {
-        const sag = b.h * (1 + 0.06 * Math.sin(pts[i][0] * 0.002 + phase * 0.8));
-        ctx.lineTo(pts[i][0], pts[i][1] + h * sag);
+        const sag = b.h * (1 + 0.06 * Math.sin(X[i] * 0.002 + phase * 0.8));
+        ctx.lineTo(X[i], Y[i] + h * sag);
       }
       ctx.closePath();
       ctx.fillStyle = grad;
@@ -74,8 +83,8 @@ export default function AuroraVeil() {
 
       // 顶部亮边：宽辉光 + 细亮线
       ctx.beginPath();
-      ctx.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i <= steps; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.moveTo(X[0], Y[0]);
+      for (let i = 1; i <= steps; i++) ctx.lineTo(X[i], Y[i]);
       ctx.strokeStyle = `rgba(${cr},${cg},${cb},${b.alpha * 0.35})`;
       ctx.lineWidth = 6;
       ctx.stroke();

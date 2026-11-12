@@ -300,7 +300,10 @@ function mulberry32(seed: number) {
 type Node = {
   angle: number; len: number; w: number; phase: number;
   depth: number; children: Node[]; leafSeed: number; bend: number;
+  leaves?: LeafProp[];
 };
+
+type LeafProp = { angle: number; dist: number; fallAt: number; drift: number };
 
 function buildTree(levels: number, rand: () => number): Node {
   const recurse = (depth: number): Node => {
@@ -396,6 +399,8 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
     if (!ctx) return;
 
     let raf = 0, w = 0, h = 0, trunkBaseY = 0;
+    // 地面渐变只依赖 (trunkBase, h, _wither)，缓存到 resize 失效，不再每帧重建
+    let groundGrad: CanvasGradient | null = null;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const leafRand = mulberry32(777);
     const _stats = statsRef.current;
@@ -438,11 +443,26 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
       w = canvas.clientWidth; h = canvas.clientHeight;
       canvas.width = w * dpr; canvas.height = h * dpr;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      groundGrad = null; // 尺寸变了，渐变缓存失效
     };
     resize();
-    window.addEventListener("resize", resize);
 
     const tree = treeRef.current!;
+    // 预生成每枝叶簇属性（确定性 seed，值与原先每帧重建的结果完全一致）
+    const precomputeLeaves = (node: Node) => {
+      if (node.children.length === 0) {
+        const count = Math.floor(8 + _decay * 6);
+        const seed = mulberry32(node.leafSeed);
+        node.leaves = Array.from({ length: count }, () => ({
+          angle: seed() * Math.PI * 2,
+          dist: 2 + seed() * 8,
+          fallAt: 0.08 + seed() * 0.76,
+          drift: (seed() - 0.5) * 2,
+        }));
+      }
+      for (const c of node.children) precomputeLeaves(c);
+    };
+    precomputeLeaves(tree);
     const tips: { x: number; y: number }[] = [];
     const leafColor = (i: number, leafWither: number): string => {
       const step = Math.round(leafWither * (RAMP_STEPS - 1));
@@ -477,15 +497,8 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
       if (node.children.length === 0) {
         const leafP = Math.max(0, Math.min(1, (growth - 0.5) / 0.5));
         if (leafP > 0) {
-          const count = Math.floor(8 + _decay * 6);
-          const seed = mulberry32(node.leafSeed);
-          // 预计算所有叶子属性（保证每片叶位置稳定，不受其他叶枯落影响）
-          const leafProps = Array.from({ length: count }, () => ({
-            angle: seed() * Math.PI * 2,
-            dist: 2 + seed() * 8,
-            fallAt: 0.08 + seed() * 0.76,
-            drift: (seed() - 0.5) * 2,
-          }));
+          const leafProps = node.leaves!;
+          const count = leafProps.length;
           for (let i = 0; i < count; i++) {
             const lp = leafProps[i];
             const lx = Math.cos(lp.angle) * lp.dist;
@@ -616,13 +629,15 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
         ctx.fillText("💧", 16, 32);
       }
 
-      const groundGrad = ctx.createLinearGradient(0, trunkBase - 8, 0, h);
-      groundGrad.addColorStop(0,
-        _wither > 0.02
-          ? mixC(C_GROUND, C_GROUND_DEAD, _wither).replace("rgb(", "rgba(").replace(")", ",0.1)")
-          : "rgba(52,211,153,0.08)"
-      );
-      groundGrad.addColorStop(1, "rgba(0,0,0,0)");
+      if (!groundGrad) {
+        groundGrad = ctx.createLinearGradient(0, trunkBase - 8, 0, h);
+        groundGrad.addColorStop(0,
+          _wither > 0.02
+            ? mixC(C_GROUND, C_GROUND_DEAD, _wither).replace("rgb(", "rgba(").replace(")", ",0.1)")
+            : "rgba(52,211,153,0.08)"
+        );
+        groundGrad.addColorStop(1, "rgba(0,0,0,0)");
+      }
       ctx.fillStyle = groundGrad;
       ctx.beginPath(); ctx.ellipse(w / 2, trunkBase, trunkH * 0.9, 10, 0, 0, Math.PI * 2); ctx.fill();
 
@@ -720,13 +735,26 @@ function TreeCanvas({ stats, replayStart, waterAnimKey, replayMs }: {
     };
     wakeRef.current = kick;
 
+    // resize 防抖：拖拽窗口时每秒几十次事件，重设 backing store 是重活
+    let resizeTimer = 0;
+    const onResize = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resize();
+        if (motionOn) kick();
+        else draw(performance.now());
+      }, 150);
+    };
+    window.addEventListener("resize", onResize);
+
     if (!motionOn) draw(performance.now());
     else kick();
 
     return () => {
       wakeRef.current = () => {};
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener("resize", onResize);
     };
     // 刻意不依赖 stats/decay：画布按挂载时快照绘制（trunkH 除外，见 draw 内），
     // 统计变化由右侧面板刷新呈现，避免每次浇水整棵树重挂
@@ -750,12 +778,16 @@ export default function HabitTree() {
   const [statsTick, setStatsTick] = useState(0);
 
   const selected = habits.find((h) => h.id === selectedId) ?? habits[0] ?? null;
-  const stats = useMemo(
-    () => (selected ? computeStats(selected.id) : null),
-    // statsTick 是刻意的缓存失效开关：computeStats 直读 kv（跨零点/浇水后推进重算）
+  // 全部树的 stats 一次算完（Map 缓存）：剧场进度每 100ms 触发的重渲染不再
+  // 逐树 2×JSON.parse + 逐日循环重算；statsTick 是刻意的缓存失效开关
+  // （computeStats 直读 kv，跨零点/浇水后需要推进重算）
+  const statsById = useMemo(() => {
+    const m = new Map<string, TreeStats>();
+    for (const h of habits) m.set(h.id, computeStats(h.id));
+    return m;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [selected, statsTick]
-  );
+  }, [habits, statsTick]);
+  const stats = selected ? statsById.get(selected.id) ?? null : null;
 
   // 种新习惯表单
   const [newTitle, setNewTitle] = useState("");
@@ -1028,7 +1060,7 @@ export default function HabitTree() {
         {habits.length > 1 && (
           <div className="absolute left-4 top-4 z-10 flex flex-wrap gap-1.5">
             {habits.map((h) => {
-              const s = computeStats(h.id);
+              const s = statsById.get(h.id)!;
               const st = stageOf(s.totalDays);
               return (
                 <button

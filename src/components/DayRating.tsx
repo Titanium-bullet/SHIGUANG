@@ -1,11 +1,12 @@
 import { AnimatePresence, motion } from "framer-motion";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useHabits, type Habit } from "../lib/habits";
 import { keyToDate, lastNDays } from "../lib/time";
 import { KEYS } from "../lib/keys";
 import { LEVELS, levelOf, nextLevel } from "../lib/levels";
 import type { TodoLevel } from "../lib/lab";
-import { uid, usePersisted } from "../lib/storage";
+import { uid, safeWrite, usePersisted } from "../lib/storage";
+import { flush as flushStore } from "../lib/store";
 import EndDayOverlay from "./endday/EndDayOverlay";
 
 type DayEntry = { score: number | null; summary: string; endedAt?: number | null };
@@ -56,6 +57,64 @@ export default function DayRating() {
         },
       };
     });
+
+  // 总结输入防抖：网页模式下 usePersisted 每次变更都同步全量写盘，逐键 patch
+  // 等于每个按键 JSON.stringify 整个 DayLog。draft 为 null 表示「跟随已存值」，
+  // 打字后暂存本地，400ms 防抖落盘；blur / 卸载 / pagehide 立即 flush，不丢字。
+  // 打分等离散操作仍即时写。
+  const [summaryDraft, setSummaryDraft] = useState<string | null>(null);
+  const summaryTimer = useRef<number>(0);
+  const patchRef = useRef(patch);
+  patchRef.current = patch;
+  const logRef = useRef(log);
+  logRef.current = log;
+  const todayRef = useRef(today);
+  todayRef.current = today;
+  const draftRef = useRef<string | null>(null);
+  draftRef.current = summaryDraft;
+  const savedRef = useRef(entry.summary);
+  savedRef.current = entry.summary;
+
+  // 常规落盘（blur / 防抖到期 / 结束这一天）：走 React 状态 + usePersisted
+  const commitSummary = () => {
+    window.clearTimeout(summaryTimer.current);
+    const d = draftRef.current;
+    if (d !== null && d !== savedRef.current) patchRef.current({ summary: d });
+    setSummaryDraft(null);
+  };
+  const commitRef = useRef(commitSummary);
+  commitRef.current = commitSummary;
+
+  // 卸载 / pagehide 兜底：组件状态即将失效，直接写 kv（与 patch 同构）并
+  // 立即触发文件 flush——Tauri 端不等 300ms 防抖，网页端 localStorage 本身同步
+  const flushSummaryDirect = () => {
+    window.clearTimeout(summaryTimer.current);
+    const d = draftRef.current;
+    if (d === null || d === savedRef.current) return;
+    const t = todayRef.current;
+    const cur = logRef.current[t];
+    safeWrite(KEYS.daylog.key, JSON.stringify({
+      ...logRef.current,
+      [t]: { score: cur?.score ?? null, summary: d },
+    }));
+    void flushStore();
+  };
+  const flushRef = useRef(flushSummaryDirect);
+  flushRef.current = flushSummaryDirect;
+
+  useEffect(() => {
+    const onPageHide = () => flushRef.current();
+    const onVis = () => {
+      if (document.visibilityState === "hidden") flushRef.current();
+    };
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVis);
+      flushRef.current(); // 路由离开 / 卸载时兜底落盘
+    };
+  }, []);
 
   const addNote = () => {
     const t = noteDraft.trim();
@@ -294,8 +353,17 @@ export default function DayRating() {
               <span className="text-sm text-white/70">总结这一天</span>
               <span className="ml-3 text-[10px] text-white/25">自动保存</span>
               <textarea
-                value={entry.summary}
-                onChange={(e) => patch({ summary: e.target.value })}
+                value={summaryDraft ?? entry.summary}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setSummaryDraft(v);
+                  window.clearTimeout(summaryTimer.current);
+                  summaryTimer.current = window.setTimeout(() => {
+                    patchRef.current({ summary: v });
+                    setSummaryDraft(null);
+                  }, 400);
+                }}
+                onBlur={commitSummary}
                 rows={3}
                 placeholder="用一两句话，记住今天——开心的、遗憾的、明天想做的…"
                 className="mt-2 w-full resize-none rounded-2xl border border-white/10 bg-black/25 px-4 py-3.5 text-sm leading-relaxed text-white/85 placeholder:text-white/25 focus:border-fuchsia-400/50 focus:outline-none"
@@ -437,6 +505,7 @@ export default function DayRating() {
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.5 }}
                   onClick={() => {
+                    commitSummary(); // 先落盘总结，避免最后几字还没防抖完就转只读
                     patch({ endedAt: Date.now() });
                     setEndOpen(true);
                   }}

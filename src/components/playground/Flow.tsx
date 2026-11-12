@@ -270,9 +270,14 @@ function Core({
       }
     };
 
+    // resize 防抖：拖拽窗口时每秒几十次事件，重设 backing store 是重活
+    let resizeTimer = 0;
     const onResize = () => {
-      resize();
-      if (!motionOn) draw(elapsed.current, 0);
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resize();
+        if (!motionOn) draw(elapsed.current, 0);
+      }, 150);
     };
 
     resize();
@@ -300,6 +305,7 @@ function Core({
     return () => {
       wakeRef.current = () => {};
       if (raf) cancelAnimationFrame(raf);
+      window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
     };
   }, [motionOn, visibleRef, wakeRef]);

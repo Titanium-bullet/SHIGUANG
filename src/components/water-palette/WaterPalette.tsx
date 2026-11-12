@@ -106,29 +106,48 @@ function Game() {
     setDish(left <= 0.5 ? { color: null, volume: 0 } : { color: d.color, volume: left });
   }, []);
 
-  const hit = useCallback((x: number, y: number) => {
+  // 拖拽命中判定：目标圆心/半径在拖拽期间不变，开始时量一次存页面绝对
+  // 坐标（滚动时只需读 scrollX/Y，不强制布局），pointermove 不再每次
+  // 7× getBoundingClientRect
+  const hitTargets = useCallback(() => {
+    const targets: { px: number; py: number; r: number; key: string }[] = [];
     for (const p of PIGMENTS) {
       const el = wellsRef.current.get(p.id);
       if (!el) continue;
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      if (Math.hypot(x - cx, y - cy) < r.width / 2 + 14) return `w:${p.hex}`;
+      const rect = el.getBoundingClientRect();
+      targets.push({
+        px: rect.left + rect.width / 2 + window.scrollX,
+        py: rect.top + rect.height / 2 + window.scrollY,
+        r: rect.width / 2 + 14,
+        key: `w:${p.hex}`,
+      });
     }
     const el = centerRef.current;
     if (el) {
-      const r = el.getBoundingClientRect();
-      const cx = r.left + r.width / 2;
-      const cy = r.top + r.height / 2;
-      if (Math.hypot(x - cx, y - cy) < r.width / 2 + 16) return "dish";
+      const rect = el.getBoundingClientRect();
+      targets.push({
+        px: rect.left + rect.width / 2 + window.scrollX,
+        py: rect.top + rect.height / 2 + window.scrollY,
+        r: rect.width / 2 + 16,
+        key: "dish",
+      });
     }
-    return null;
+    return targets;
   }, []);
 
   const dragId = drag?.id ?? null;
   useEffect(() => {
     if (!dragId) return;
     const id: TubeId = dragId;
+    const targets = hitTargets();
+    const hit = (x: number, y: number): string | null => {
+      for (const t of targets) {
+        if (Math.hypot(x + window.scrollX - t.px, y + window.scrollY - t.py) < t.r) {
+          return t.key;
+        }
+      }
+      return null;
+    };
     const move = (e: PointerEvent) => {
       setDrag((d) =>
         d
@@ -161,7 +180,7 @@ function Game() {
       window.removeEventListener("pointerup", up);
       window.removeEventListener("pointercancel", up);
     };
-  }, [dragId, dye, hit, pour, suck]);
+  }, [dragId, dye, hitTargets, pour, suck]);
 
   const tap = useCallback(
     (id: TubeId) => {

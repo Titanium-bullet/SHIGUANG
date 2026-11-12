@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useSettings } from "../lib/settings";
+import { useOnScreen } from "../hooks/useOnScreen";
 
 type Star = {
   fx: number;
@@ -38,6 +39,8 @@ export default function StarDust() {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const elapsed = useRef(0);
   const { motionOn } = useSettings();
+  // 离屏暂停：滚出视口就停 rAF，滚回由 IntersectionObserver 唤醒
+  const { visibleRef, wakeRef } = useOnScreen(ref);
 
   useEffect(() => {
     const canvas = ref.current;
@@ -48,6 +51,7 @@ export default function StarDust() {
     let raf = 0;
     let w = 0;
     let h = 0;
+    let resizeTimer = 0;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const stars = makeStars();
     let meteor: Meteor | null = null;
@@ -115,9 +119,13 @@ export default function StarDust() {
       }
     };
 
+    // resize 防抖：拖拽窗口时每秒几十次事件，重设 backing store 是重活
     const onResize = () => {
-      resize();
-      if (!motionOn) draw(elapsed.current);
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        resize();
+        if (!motionOn) draw(elapsed.current);
+      }, 150);
     };
 
     resize();
@@ -128,19 +136,27 @@ export default function StarDust() {
     } else {
       let last = performance.now();
       const tick = (t: number) => {
-        elapsed.current += t - last;
+        // 恢复绘制时长间隔钳制到 100ms：离屏暂停后回来不跳帧
+        elapsed.current += Math.min(t - last, 100);
         last = t;
         draw(elapsed.current);
-        raf = requestAnimationFrame(tick);
+        raf = 0;
+        if (visibleRef.current) raf = requestAnimationFrame(tick);
       };
-      raf = requestAnimationFrame(tick);
+      const kick = () => {
+        if (raf === 0 && visibleRef.current) raf = requestAnimationFrame(tick);
+      };
+      wakeRef.current = kick;
+      kick();
     }
 
     return () => {
-      cancelAnimationFrame(raf);
+      wakeRef.current = () => {};
+      if (raf) cancelAnimationFrame(raf);
+      window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
     };
-  }, [motionOn]);
+  }, [motionOn, visibleRef, wakeRef]);
 
   return (
     <canvas

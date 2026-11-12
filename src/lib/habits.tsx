@@ -164,23 +164,27 @@ export function HabitProvider({ children }: { children: ReactNode }) {
     [overrides]
   );
 
+  // value 引用稳定：六件套数据没变时，任何父级渲染不再让全部 useHabits 消费者重渲染
+  const value = useMemo<Ctx>(
+    () => ({
+      defs,
+      overrides,
+      saveOverrides: (o) => setOverrides(o),
+      resetOverrides: () => setOverrides({}),
+      done,
+      toggle,
+      reset,
+      today,
+      log,
+      streak,
+      totalDone: dayCounts.reduce((a, b) => a + b, 0),
+      bestDay: dayCounts.length ? Math.max(...dayCounts) : 0,
+    }),
+    [defs, overrides, setOverrides, done, toggle, reset, today, log, streak, dayCounts]
+  );
+
   return (
-    <HabitContext.Provider
-      value={{
-        defs,
-        overrides,
-        saveOverrides: (o) => setOverrides(o),
-        resetOverrides: () => setOverrides({}),
-        done,
-        toggle,
-        reset,
-        today,
-        log,
-        streak,
-        totalDone: dayCounts.reduce((a, b) => a + b, 0),
-        bestDay: dayCounts.length ? Math.max(...dayCounts) : 0,
-      }}
-    >
+    <HabitContext.Provider value={value}>
       {children}
     </HabitContext.Provider>
   );
