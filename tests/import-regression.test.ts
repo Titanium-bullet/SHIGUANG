@@ -19,7 +19,8 @@ const backupFiles = [
 for (const name of backupFiles) {
   const path = resolve(ROOT, name);
   describe.skipIf(!existsSync(path))(`导入回归：${name}`, () => {
-    const raw = JSON.parse(readFileSync(path, "utf8"));
+    // skip 只跳过用例，这个函数体仍会执行，所以文件不存在时不能读（CI 上没有这个本机文件）
+    const raw = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : null;
 
     it("是本应用导出的备份文件", () => {
       expect(raw.app).toBe("aurora-backup");
