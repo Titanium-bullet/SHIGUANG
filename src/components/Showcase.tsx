@@ -7,11 +7,11 @@ import MoodPanel from "./lab/MoodPanel";
 import ReviewPanel from "./lab/ReviewPanel";
 import TodosPanel from "./lab/TodosPanel";
 import WishPanel from "./lab/WishPanel";
-const w1 = "/images/work-1.jpg";
-const w2 = "/images/work-2.jpg";
-const w3 = "/images/work-3.jpg";
-const w4 = "/images/work-4.jpg";
-const w5 = "/images/work-5.jpg";
+const w1 = `${import.meta.env.BASE_URL}images/work-1.jpg`;
+const w2 = `${import.meta.env.BASE_URL}images/work-2.jpg`;
+const w3 = `${import.meta.env.BASE_URL}images/work-3.jpg`;
+const w4 = `${import.meta.env.BASE_URL}images/work-4.jpg`;
+const w5 = `${import.meta.env.BASE_URL}images/work-5.jpg`;
 
 type ToolId = "ideas" | "todos" | "letters" | "review" | "mood" | "wish";
 

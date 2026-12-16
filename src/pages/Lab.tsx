@@ -19,7 +19,7 @@ function Header() {
       className="noise relative flex h-[46vh] min-h-[360px] items-center justify-center overflow-hidden"
     >
       <motion.img
-        src="/images/work-1.jpg"
+        src={`${import.meta.env.BASE_URL}images/work-1.jpg`}
         alt=""
         style={{ y: imgY }}
         className="absolute inset-0 h-[124%] w-full object-cover opacity-60"

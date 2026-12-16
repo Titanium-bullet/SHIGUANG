@@ -11,6 +11,8 @@ const __dirname = path.dirname(__filename);
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss(), viteSingleFile()],
+  // 相对基础路径：GitHub Pages 部署在 /<仓库名>/ 子路径下，资源引用不能写死根路径
+  base: "./",
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),

@@ -11,7 +11,7 @@
 - 数据安全：App 数据文件损坏时先原样另存（`*.corrupt-<时间>.json`）再启动；关窗时若有未落盘的改动，写完再关。
 - 确认框默认聚焦「取消」、支持 Escape；toast 加 `aria-live`。
 - 字体样式表改为异步加载，连不上 Google Fonts 也不再阻塞首屏。
-- 版本 0.2.0；GitHub Actions CI（typecheck / lint / test / build）。
+- 版本 0.2.0；GitHub Actions CI（typecheck / lint / test / build）与 GitHub Pages 自动部署；README 中英双语（英文版注明目前只有中文界面）。
 
 ## 2026-09 优化轮完成记录
 
@@ -56,7 +56,8 @@ Tauri 壳（src-tauri）：极薄，只有 single-instance / fs / dialog 三个�
 两条容易踩的构建约定：
 
 - **Tauri API 必须静态 import**（见 `src/lib/store.ts:7` 注释）：singlefile 会内联动态 import，动态加载会打乱模块初始化顺序。
-- **dev 端口固定 5173 / frontend 5190**：网页版数据按「协议+域名+端口」隔离，换端口 = 空仓库。
+- **dev 端口固定 5173 / frontend 5190**：dev 环境的数据按「协议+域名+端口」隔离，换端口 = 空仓库。
+- **资源路径必须是相对的**：`vite.config.ts` 里 `base: "./"`，代码里引用静态文件一律写 `${import.meta.env.BASE_URL}images/…`，不要写死 `/images/…`。网页版部署在 GitHub Pages 的 `/<仓库名>/` 子路径下，写死根路径会 404；线上数据同样按地址隔离，改仓库名或用户名等于换了一个空仓库。
 
 ---
 
