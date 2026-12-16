@@ -9,7 +9,7 @@
 
 ## 网页版（GitHub Pages）
 
-访问地址：`https://<GitHub 用户名>.github.io/<仓库名>/`
+访问地址：`https://titanium-bullet.github.io/SHIGUANG/`
 
 仓库推送到 `main` 后会自动构建并部署（`.github/workflows/pages.yml`）。**首次使用需要先在仓库里打开 Pages**：
 

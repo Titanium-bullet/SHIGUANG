@@ -11,7 +11,7 @@
 
 ## Web app (GitHub Pages)
 
-URL: `https://<GitHub username>.github.io/<repository>/`
+URL: `https://titanium-bullet.github.io/SHIGUANG/`
 
 Pushing to `main` builds and deploys automatically (`.github/workflows/pages.yml`). **Pages must be enabled once per repository:**
 
