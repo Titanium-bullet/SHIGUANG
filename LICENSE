@@ -1,0 +1,32 @@
+拾光 SHIGUANG · 版权声明与使用条款
+Copyright © 2026 Thomas. All Rights Reserved.
+
+1. 著作权
+   本仓库内的全部内容——包括源代码、文档、图标、界面设计与文案——著作权均归作者所有。
+
+2. 代码公开不等于开源
+   代码在本仓库公开展示，仅用于展示、交流与学习参考，不构成任何形式的开源许可
+   （本仓库不采用 MIT、Apache-2.0 等任何开源许可证）。
+
+3. 未经许可不得使用
+   未经作者书面许可，任何人不得复制、修改、分发本作品的全部或实质性部分，
+   不得基于本作品创作衍生作品，也不得将其用于商业用途。
+   法律强制允许的范围（例如合理使用）不受此限。
+
+4. 反馈与授权
+   欢迎提交 Issue 反馈问题、提出建议，也欢迎阅读源码学习其中的实现思路。
+   如需使用其中的代码或设计，请先通过 GitHub Issue 与作者联系取得授权。
+
+5. 第三方组件
+   本作品包含按各自许可证分发的第三方组件，其著作权归原作者所有，
+   详见 THIRD-PARTY-NOTICES.md。
+
+---
+
+Copyright © 2026 Thomas. All Rights Reserved.
+
+The source code in this repository is made publicly available for viewing and
+reference only. It is NOT open source and no license is granted to use, copy,
+modify, distribute, or create derivative works, except where required by law.
+Third-party components remain under their respective licenses; see
+THIRD-PARTY-NOTICES.md.

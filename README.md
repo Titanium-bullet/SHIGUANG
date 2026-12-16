@@ -1,6 +1,6 @@
 # 拾光 SHIGUANG
 
-把每一天的时光拾起来——个人记录站：今日打卡、实验室（想法 / 待办 / 慢信 / 心情 / 复盘 / 愿望）、年度时间树、专注与习惯树。纯前端应用，不经过任何服务器。**两种形态共用一套代码**：
+把每一天的时光拾起来——个人记录站：今日打卡、时光板时间表、实验室（想法 / 待办 / 慢信 / 心情 / 复盘 / 愿望）、年度时间树、专注与习惯树、正念休息。纯前端应用，不经过任何服务器。**两种形态共用一套代码**：
 
 - **桌面 App（推荐）**：`npm run app`。数据落成一个真实文件，交给时间机器 / iCloud 自动备份；
 - **网页版**：`npm run dev` 后访问 http://localhost:5173。数据存在浏览器 localStorage。
@@ -10,7 +10,7 @@
 ```bash
 npm install                        # 仅首次（需要 Rust 工具链：rustup）
 npm run app                        # 开发运行（首次会编译几分钟）
-npm run app:build                  # 产出 src-tauri/target/release/bundle/ 下的 .app 与 .dmg
+npm run app:build                  # 产出 src-tauri/target/release/bundle/macos/ 下的 .app 与 .dmg
 ```
 
 数据文件位置：`~/Library/Application Support/com.shiguang.app/shiguang-data.json`。
@@ -27,7 +27,7 @@ npm run dev   # 日常运行
 
 端口已在 `vite.config.ts` 固定并开启 `strictPort`：如果 5173 被占用会直接报错退出，而不是悄悄换到 5174——**换端口等于换了一个全新的空数据仓库**，这是「失忆」最常见的原因。
 
-> 其他命令：`npm run build` 产出 `dist/`（单文件 index.html + images）；`npm run preview` 在 4173 端口预览构建产物。注意 dev(5173) 与 preview(4173) 是两个不同的存储空间，数据互不相通，日常记录请固定用 5173。
+> 其他命令：`npm run build` 产出 `dist/`（index.html + images/ + four-seasons-train.html，三者要放在一起）；`npm run preview` 在 4173 端口预览构建产物。注意 dev(5173) 与 preview(4173) 是两个不同的存储空间，数据互不相通，日常记录请固定用 5173。
 
 ## 数据存在哪里，为什么会「失忆」（网页版）
 
@@ -62,6 +62,27 @@ npm run dev   # 日常运行
 2. 在**新环境**（如 http://localhost:5173 ）打开网站 → 导入刚才的备份文件；
 3. 页面刷新后，记录全部回来。
 
+## 首页背景：四季列车
+
+首页是一列驶过云海悬索桥的蒸汽火车，每 20 秒破壁驶入下一季（春夏秋冬），左右箭头或方向键可手动换季，按住车头可以鸣笛。首屏滚出视口后动画和音效会自动暂停。
+
+来自开源项目 [四季列车 Four Seasons Train](https://github.com/fourzkw/four-seasons-train)（MIT License, © fourzkw），详见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+## 开发与质量检查
+
+```bash
+npm run typecheck   # TypeScript 类型检查
+npm run lint        # ESLint
+npm test            # vitest
+npm run build       # 网页版构建
+```
+
+这四项在每次推送时由 GitHub Actions 自动执行（`.github/workflows/ci.yml`）。技术债清单与维护约定见 [MAINTENANCE.md](MAINTENANCE.md)，各功能模块的设计依据见 [项目说明书.md](项目说明书.md)。
+
 ## 技术栈
 
-React 19 + Vite 7 + Tailwind 4 + framer-motion，构建为单文件 SPA（vite-plugin-singlefile）。无后端、无上传，数据不出你的设备。
+React 19 + Vite 7 + Tailwind 4 + framer-motion + Tauri 2，构建为单文件 SPA（vite-plugin-singlefile）。无后端、无上传，数据不出你的设备。
+
+## 许可证
+
+**保留所有权利（All Rights Reserved）。** 代码公开仅供查看与学习参考，不构成开源许可；未经作者书面许可，请勿复制、修改、分发或用于商业用途。完整条款见 [LICENSE](LICENSE)，第三方组件的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

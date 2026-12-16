@@ -1,7 +1,7 @@
 {
   "name": "shiguang",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -15,9 +15,9 @@
     "app:build": "tauri build"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2.11.1",
-    "@tauri-apps/plugin-dialog": "^2.7.3",
-    "@tauri-apps/plugin-fs": "^2.5.2",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-fs": "^2.8.0",
     "clsx": "2.1.1",
     "framer-motion": "^13.1.1",
     "lucide-react": "^1.49.0",
@@ -28,7 +28,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@tailwindcss/vite": "4.1.17",
-    "@tauri-apps/cli": "^2.11.5",
+    "@tauri-apps/cli": "^2.13.1",
     "@types/node": "22.19.17",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
@@ -42,5 +42,7 @@
     "vite": "7.3.2",
     "vite-plugin-singlefile": "2.3.0",
     "vitest": "^5.0.1"
-  }
+  },
+  "license": "UNLICENSED",
+  "description": "拾光 — 把每一天的时光拾起来"
 }

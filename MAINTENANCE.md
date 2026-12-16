@@ -2,6 +2,17 @@
 
 > 面向维护者的文档（用户向说明见 README.md）。基于 2026-09 对全库约 1.2 万行 TS/TSX + Tauri 壳的完整审查。
 
+## 2026-12 记录
+
+- 首页背景换为「四季列车」（上游 MIT，见 THIRD-PARTY-NOTICES.md）：`public/four-seasons-train.html` 以 iframe 承载，
+  `components/hero/FourSeasonsTrain.tsx` 通过 postMessage 换季与控制音效。旧的三套背景方案与 `useArtLoop` 已删，
+  `aurora-hero-v1` 不再登记（浏览器里的残留值无害）。
+- 崩溃兜底：`components/ErrorBoundary.tsx` 包住路由页面，渲染报错时给出「重试 / 重新加载 / 导出备份 / 从备份恢复」。
+- 数据安全：App 数据文件损坏时先原样另存（`*.corrupt-<时间>.json`）再启动；关窗时若有未落盘的改动，写完再关。
+- 确认框默认聚焦「取消」、支持 Escape；toast 加 `aria-live`。
+- 字体样式表改为异步加载，连不上 Google Fonts 也不再阻塞首屏。
+- 版本 0.2.0；GitHub Actions CI（typecheck / lint / test / build）。
+
 ## 2026-09 优化轮完成记录
 
 阶段 0-3 已全部落地（每阶段一个 git commit，`git log` 可查）：
@@ -165,7 +176,7 @@ npx tsc --noEmit     # 类型检查（建议加进 package.json scripts）
 3. 结构变更时 `schema + 1` 并在 `MIGRATIONS` 槽位补迁移函数，不要新增一次性 flag key。
 4. 配置类 key 标 `kind: "config"`（导出但不触发备份提醒），元信息标 `kind: "meta"`（不导出）。
 
-现有 key 一览（26 个）：
+现有 key 一览（以 `src/lib/keys.ts` 为准）：
 
 | key | 内容 | 类型 |
 |---|---|---|
@@ -177,7 +188,7 @@ npx tsc --noEmit     # 类型检查（建议加进 package.json scripts）
 | `aurora-goals-v1` | 目标轨道 | 数据 |
 | `aurora-focus-v1` / `-presets-v1` | 专注 sessions / 预设档位 | 数据 / **配置**（⚠️ 现被误判为数据） |
 | `aurora-tree-habits/-log/-water-v1` | 习惯树 | 数据 |
-| `aurora-hero-v1` / `-motion-v1` / `-plus-v1` / `-restore-dismissed` | 背景 / 动画开关 / Plus / 恢复卡片关闭 | 配置 |
+| `aurora-motion-v1` / `-plus-v1` / `-restore-dismissed` | 动画开关 / Plus / 恢复卡片关闭 | 配置 |
 | `aurora-last-backup-v1` / `-backup-remind-snooze-v1` / `-focus-presets-migrated` | 备份节奏 / 暂停 / 迁移标记 | 元信息（⚠️ 不应导出） |
 
 ### 3.3 日期处理规范（强制）
@@ -192,7 +203,7 @@ npx tsc --noEmit     # 类型检查（建议加进 package.json scripts）
 1. **Tauri API 只能静态 import**（singlefile 内联动态 import 会打乱初始化顺序，见 `store.ts:7` 注释）。
 2. **`usePersisted` 是同步读**，任何新存储依赖必须在 `initStore()`（main.tsx 顶层 await）之后，顺序不能动。
 3. **自定义 CSS 要进 `@layer components`**，写在层外会压死 Tailwind 工具类（P0-1.4 就是这个坑）。
-4. **全局键盘监听必须先判 `e.target`** 是否输入框（P0-1.3 教训；Hero 的方向键切换背景同样未判）。
+4. **全局键盘监听必须先判 `e.target`** 是否输入框（P0-1.3 教训）。
 5. dev 端口 5173/5190 是数据仓库身份的一部分，不要改。
 6. 修改 HabitTree 前先读 §TD-3#1：画布 effect 的 stats 快照机制（284-290）和「levels 只改渲染参数不改拓扑」是现状行为，别当作 bug 顺手改（或改前想清楚是否要数据迁移）。
 
