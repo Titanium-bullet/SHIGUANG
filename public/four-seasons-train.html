@@ -1,0 +1,2222 @@
+<!--
+四季列车 · Four Seasons Train v1.3.2 — https://github.com/fourzkw/four-seasons-train
+由上游 scripts/bundle.mjs 的 background()（embedded 宿主版）生成，渲染预算改为 30 FPS / 2.35M 像素。
+另在 </body> 前追加一段音效消息桥（four-seasons/audio），其余源码未改。
+请勿直接编辑此文件；需要调整时从上游重新生成，并重新追加音效桥。
+
+MIT License
+
+Copyright (c) 2026 fourzkw
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>四季列车 · Four Seasons Train</title>
+  <link rel="icon" href="data:,">
+  <style>
+    html,body,main,canvas{position:absolute;inset:0;width:100%;height:100%;margin:0;overflow:hidden}
+    html{background:#342538}
+    #cab,[hidden]{display:none}
+    canvas{pointer-events:none}
+  </style>
+</head>
+<body>
+  <main id="landscape">
+    <canvas id="scene" aria-label="四季列车"></canvas>
+    <canvas id="crossing" aria-hidden="true" hidden></canvas>
+    <span id="cab"></span>
+  </main>
+  <script>
+window.trainRenderBudget={"fps":30,"pixels":2350000};
+</script>
+<script>
+/* Side elevation, in logical scene pixels. The rail surface is local y = 0.
+   All motion depends on the supplied distance and clock, so pausing is exact. */
+(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const SPAN = 256;
+  const gap = 16;
+  const pier = new Path2D(
+    'M-47 9 Q-5 11 -4 35 L4 35 Q5 11 47 9Z ' +
+    'M-7 1 L-5 -46 L-6 -54 L-4 -56 L-3 -60 L3 -60 L4 -56 L6 -54 L5 -46 L7 1Z ' +
+    'M-8 -53h16v3h-16Z M-9 -5h18v7h-18Z'
+  );
+  const suspension = new Path2D();
+  suspension.moveTo(0, -54);
+  suspension.quadraticCurveTo(SPAN / 2, 24, SPAN, -54);
+  const hangers = new Path2D();
+  for (let x = gap; x < SPAN; x += gap) {
+    const u = x / SPAN;
+    hangers.rect(x - 0.85, -54 + 156 * u * (1 - u), 1.7, 55 - 156 * u * (1 - u));
+  }
+
+  function bridge(g, width, depth, distance, colors) {
+    const offset = ((distance + 69) % SPAN + SPAN) % SPAN;
+    g.fillStyle = g.strokeStyle = colors.ink;
+    g.fillRect(-1, 0, width + 2, 10);
+    g.fillStyle = colors.edge;
+    g.fillRect(-1, 0, width + 2, 1.3);
+    g.fillStyle = colors.ink;
+    g.lineWidth = 3.7;
+    g.save();
+    g.translate(-offset, 0);
+    for (let x = -offset; x < width + 48; x += SPAN) {
+      g.fill(hangers);
+      g.stroke(suspension);
+      g.fill(pier);
+      g.fillRect(-4, 26, 8, Math.max(9, depth - 25));
+      g.fillStyle = colors.edge;
+      g.fillRect(3.1, -49, 1.5, 40);
+      g.fillRect(-3, -60, 6, 1.3);
+      g.fillRect(2.5, 30, 1.5, Math.max(4, depth - 29));
+      g.fillStyle = colors.ink;
+      g.translate(SPAN, 0);
+    }
+    g.restore();
+  }
+
+  // Periodic value noise moves with the steam. The centerline and two edges
+  // use distinct spatial frequencies, giving the plume an irregular contour.
+  const field = new Float32Array(1024);
+  let seed = 19327;
+  for (let i = 0; i < field.length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    field[i] = seed / 2147483648 - 1;
+  }
+  function noise(x) {
+    const i = Math.floor(x), t = x - i;
+    return field[i & 1023] * (1 - t * t * (3 - 2 * t)) +
+           field[(i + 1) & 1023] * t * t * (3 - 2 * t);
+  }
+
+  const N = 268;
+  const x = new Float32Array(N), top = new Float32Array(N), base = new Float32Array(N);
+  function steam(g, time, distance, wind, colors) {
+    const length = 356 + 164 * wind;
+    const height = 99 - 17 * wind;
+    const flow = distance * 0.00145 + time * (0.075 + 0.05 * wind);
+    for (let i = 0; i < N; i++) {
+      const u = i / (N - 1);
+      const a = u - flow;
+      const start = Math.min(1, u * 14);
+      const end = 1 - u;
+      const curl = 0.45 * noise(31 * a + 9) + 0.45 * noise(83 * a + 33) + 0.3 * noise(178 * a);
+      const dy = 7 * noise(6 * a) + 4 * noise(19 * a + 61) + (8 * u + 2) * curl;
+      const billow = 1 + 0.34 * noise(18 * a + 49) + 0.15 * noise(83 * a - 37);
+      const r = (3.8 + 9.2 * start) * end * end * billow;
+      x[i] = -20 - length * u * (0.54 + 0.46 * u) + start * curl * 7;
+      const mid = -46 - height * (0.38 * Math.sqrt(u) + 0.62 * (1 - end * end))
+        + start * dy + u * (9 * noise(u * 2.7 - time * 0.17) + 6 * noise(12 * a + 270));
+      top[i] = mid - r * (1 + 0.23 * noise(69 * a) + 0.16 * noise(135 * a + 31));
+      base[i] = mid + r * (1 + 0.26 * noise(54 * a + 133) + 0.14 * noise(171 * a));
+    }
+    g.save();
+    // The shaded underside and loose eddies separate the white trail from clouds.
+    const alpha = g.globalAlpha;
+    g.globalAlpha = alpha * 0.8;
+    g.beginPath();
+    g.moveTo(x[0], top[0]);
+    for (let i = 1; i < N; i++) g.lineTo(x[i], top[i]);
+    for (let i = N - 1; i >= 0; i--) g.lineTo(x[i], base[i]);
+    g.fillStyle = colors.steamShadow;
+    g.fill();
+    g.globalAlpha = alpha * 0.95;
+    g.beginPath();
+    g.moveTo(x[0], top[0]);
+    for (let i = 1; i < N; i++) g.lineTo(x[i], top[i]);
+    for (let i = N - 1; i >= 0; i--) {
+      const fraction = 0.76 + 0.14 * noise(49 * (i / (N - 1) - flow));
+      g.lineTo(x[i], top[i] + (base[i] - top[i]) * fraction);
+    }
+    g.fillStyle = colors.steam;
+    g.fill();
+    g.beginPath();
+    for (let n = 0; n < 49; n++) {
+      const u = flow + n / 49 - Math.floor(flow + n / 49);
+      const i = Math.floor(u * (N - 1));
+      const salt = Math.floor((n + 49 * flow) / 49) * 49 - n;
+      const size = Math.min(1, u * 16) * (1 - u);
+      const r = (2.2 + noise(salt + 117) * 1.65) * size;
+      const dx = x[i] + 6 * size * noise(salt + 535);
+      const dy = (salt % 3 === 0 ? base[i] + 2 : top[i] - 2) + 8 * size * noise(salt + 378);
+      g.moveTo(dx + r, dy);
+      g.arc(dx, dy, r, 0, TAU);
+    }
+    g.globalAlpha = alpha * 0.79;
+    g.fill();
+    g.restore();
+  }
+
+  // The narrow valve behind the chimney vents straight up. Older puffs
+  // expand and trail behind the train while the regular exhaust continues.
+  function whistleSteam(g, jets, time, speed, wind, colors) {
+    if (!jets.length) return;
+    g.save();
+    g.translate(-30,-22);
+    for (const jet of jets) {
+      const duration = time - jet.start;
+      const released = Math.max(0, time - jet.end);
+      const last = Math.floor(duration * 55);
+      const first = Math.max(0, last - 90);
+      for (let i = first; i <= last; i++) {
+        const age = duration - i / 55;
+        if (age < released || age >= 1.6) continue;
+        const spread = 1 - Math.exp(-age * 3.8);
+        const fade = 1 - age / 1.6;
+        const x = -(speed * 91 + wind * 50) * age * spread
+          + spread * (10 * noise(i * .068) + 5 * noise(i * .21));
+        const y = -75 * spread - age * 32 + 13 * spread * noise(i * .11 + 322);
+        const r = 2.2 + spread * (15 + 8 * noise(i * .16 + 74));
+        g.globalAlpha = .76 * fade * fade;
+        g.fillStyle = i % 5 ? colors.steam : colors.steamShadow;
+        g.beginPath();
+        g.ellipse(x, y, r, 3 + r * .85, -.35, 0, TAU);
+        g.fill();
+        if (i % 2) {
+          g.beginPath();
+          g.arc(x + r * noise(i + 73) * 1.8, y - r, r * .31, 0, TAU);
+          g.fill();
+        }
+      }
+      if (!released) {
+        g.globalAlpha = .94;
+        g.fillStyle = colors.steam;
+        g.fillRect(-1.6,-6,3.2,6);
+      }
+    }
+    g.restore();
+  }
+
+  const coach = new Path2D(
+    'M-115 -31 Q-114 -37 -108 -37 H-6 Q0 -37 0 -31Z ' +
+    'M-108 -32h101v23h-101Z M-114 -11h112v3h-112Z M-119 -8h119v2h-119Z ' +
+    'M-111 -6h26v2h-26Z M-31 -6h26v2h-26Z M-81 -9h46v5h-46Z ' +
+    'M-114 -33h1.5v24h-1.5Z M-4 -33h1.5v24h-1.5Z ' +
+    'M-106 -36v-2h97v2Z M-84 -37h5v-3h-5Z M-36 -37h5v-3h-5Z'
+  );
+  const bogie = new Path2D();
+  for (const cx of [-105, -92, -25, -12]) {
+    bogie.moveTo(cx + 5, -5);
+    bogie.arc(cx, -5, 5, 0, TAU);
+  }
+  const coaches = [
+    [1, 2, 2, 1, 0, 2, 2, 1, 2, 2],
+    [1, 0, 2, 2, 2, 1, 1, 2, 0, 2],
+    [2, 2, 1, 0, 1, 2, 2, 2, 2, 1],
+    [0, 1, 2, 2, 1, 1, 2, 2, 1, 2]
+  ];
+  function passengerCars(g, left, colors) {
+    g.save();
+    g.translate(-172, 0);
+    const alpha = g.globalAlpha;
+    for (let car = 0; 172 + car * 119 < left; car++) {
+      const windows = coaches[car % coaches.length];
+      g.fillStyle = colors.ink;
+      g.fill(coach);
+      g.fill(bogie);
+      g.fillStyle = colors.edge;
+      g.fillRect(-108, -37, 101, 1.2);
+      g.fillRect(-108, -31, 101, 1);
+      g.fillRect(-108, -15.5, 101, 1.1);
+      g.fillRect(-101, -29, 1, 19);
+      g.fillRect(-15, -29, 1, 19);
+      g.fillRect(-106, -27, 3, 9);
+      g.fillRect(-12, -27, 3, 9);
+      g.fillStyle = colors.light;
+      for (let i = 0; i < windows.length; i++) {
+        const wx = -97 + 8.3 * i;
+        g.globalAlpha = alpha * [0.14, 0.55, 0.96][windows[i]];
+        g.fillRect(wx, -27, 5.3, 8.5);
+      }
+      g.globalAlpha = alpha;
+      g.translate(-119, 0);
+    }
+    g.restore();
+  }
+
+  const tender = new Path2D(
+    'M-168 -31H-107V-11H-168Z M-170 -31h65v3h-65Z ' +
+    'M-167 -30l9 -4l3 1l7 -4l9 2l7 -1l9 4l6 0l6 2Z ' +
+    'M-172 -11h70v4h-70Z M-173 -9h77v3h-77Z M-163 -9h51v4h-51Z'
+  );
+  const engine = new Path2D(
+    // Cab, chimney, domes and whistle.
+    'M-98 -38H-65V-11H-98Z M-102 -38Q-100 -42 -94 -42H-65L-62 -38Z ' +
+    'M-25 -34L-26 -41L-29 -45V-48H-12V-45L-15 -41L-16 -34Z ' +
+    'M-59 -31V-38C-59 -45 -48 -45 -48 -38V-31Z ' +
+    'M-43 -31V-37C-43 -42 -34 -42 -34 -37V-31Z M-64 -34v-12h2.5v12Z ' +
+    // Boiler, running board, cylinders, pilot.
+    'M-70 -34H-12Q-8 -33 -8 -25Q-8 -18 -12 -16H-70Z ' +
+    'M-100 -16H-5V-11H-100Z M-99 -12H-30V-7H-99Z ' +
+    'M-31 -13h14v8h-14Z M-10 -12L0 -1H-3L-11 -6Z ' +
+    'M-13 -30h8v-7h-8Z M-12 -30h2v12h-2Z'
+  );
+  const spokes = new Path2D();
+  for (let i = 0; i < 6; i++) {
+    const angle = Math.PI * i / 6;
+    const dx = 7.2 * Math.cos(angle), dy = 7.2 * Math.sin(angle);
+    spokes.moveTo(-dx, -dy);
+    spokes.lineTo(dx, dy);
+  }
+
+  function locomotive(g, distance, colors) {
+    g.fillStyle = colors.ink;
+    g.fill(tender);
+    g.fill(engine);
+    g.beginPath();
+    for (const cx of [-160, -147, -132, -119, -22, -10]) {
+      g.moveTo(cx + 5.5, -5.5);
+      g.arc(cx, -5.5, 5.5, 0, TAU);
+    }
+    g.fill();
+    g.fillStyle = colors.edge;
+    g.fillRect(-168, -28, 60, 1);
+    g.fillRect(-163, -14, 51, 1);
+    g.fillRect(-98, -38, 33, 1);
+    g.fillRect(-98, -18, 28, 1);
+    g.fillRect(-66, -34, 52, 1.5);
+    g.fillRect(-29, -46, 17, 1.5);
+    g.fillRect(-67, -21, 54, 1.3);
+    g.fillRect(-99, -16, 92, 1.2);
+    for (const bx of [-64, -47, -31, -14]) g.fillRect(bx, -33, 1.5, 16);
+    g.fillStyle = colors.light;
+    g.fillRect(-91, -34, 7, 11);
+    g.fillRect(-82, -34, 9, 11);
+    g.fillRect(-63, -32, 44, 0.9);
+    g.fillRect(-62, -46, 1, 6);
+    g.fillRect(-7, -36, 3, 5);
+    const glow = g.createRadialGradient(-5, -33, 0, -5, -33, 24);
+    glow.addColorStop(0, colors.light);
+    glow.addColorStop(1, 'transparent');
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha *= 0.53;
+    g.fillStyle = glow;
+    g.fillRect(-29, -57, 48, 48);
+    g.restore();
+
+    const angle = distance / 10;
+    for (const cx of [-81, -60, -39]) {
+      g.save();
+      g.translate(cx, -10);
+      g.rotate(angle);
+      g.fillStyle = colors.ink;
+      g.beginPath();
+      g.arc(0, 0, 10, 0, TAU);
+      g.fill();
+      g.strokeStyle = colors.edge;
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(0, 0, 8, 0, TAU);
+      g.stroke();
+      g.lineWidth = 0.8;
+      g.stroke(spokes);
+      g.restore();
+    }
+    const dx = 4.5 * Math.cos(angle), dy = 4.5 * Math.sin(angle);
+    g.beginPath();
+    g.moveTo(-81 + dx, -10 + dy);
+    g.lineTo(-39 + dx, -10 + dy);
+    g.lineTo(-25, -10);
+    g.lineWidth = 1.9;
+    g.strokeStyle = colors.light;
+    g.stroke();
+  }
+
+  window.drawRailway = function drawRailway(g, {
+    width, height, railY, engineX, distance, time, wind, paint, jets, params
+  }) {
+    g.save();
+    g.translate(0, railY);
+    bridge(g, width, height - railY, distance, paint);
+    g.translate(engineX, 0);
+    const scale = .48;
+    g.save();
+    g.translate(20 * (1 - scale), 46 * (1 - scale));
+    steam(g, time, distance, wind, paint);
+    g.restore();
+    whistleSteam(g, jets, time, params.speed, wind, paint);
+    g.scale(scale, scale);
+    passengerCars(g, engineX / scale, paint);
+    locomotive(g, distance / scale, paint);
+    g.restore();
+  };
+})();
+
+</script>
+<script>
+// Wind, wheels, gate and whistle are generated independently of the music player.
+(() => {
+  'use strict';
+
+  let engine = null;
+  let enabled = false;
+  let speed = 1, wind = 1, paused = false;
+
+  // A manually operated steam whistle has a separate bus. Opening its valve
+  // never enables the background score or starts the wheel and wind loops.
+  let whistleBus = null;
+  function silenceWhistle() {
+    if (!whistleBus) return;
+    clearTimeout(whistleBus.idle);
+    whistleBus.ctx.close().catch(() => {});
+    whistleBus = null;
+  }
+  function createWhistle(ctx) {
+    const output = ctx.createGain();
+    output.gain.value = .72;
+    output.connect(ctx.destination);
+    const reflection = ctx.createBiquadFilter();
+    reflection.frequency.value = 1280;
+    output.connect(reflection);
+    for (const [lag, volume, side] of [[.29,.20,.5],[.55,.105,-.6],[.84,.048,.2]]) {
+      const echo=ctx.createDelay(), level=ctx.createGain();
+      echo.delayTime.value=lag;
+      level.gain.value=volume;
+      reflection.connect(echo);
+      echo.connect(level);
+      if (ctx.createStereoPanner) {
+        const pan=ctx.createStereoPanner();
+        pan.pan.value=side;
+        level.connect(pan);
+        pan.connect(ctx.destination);
+      } else level.connect(ctx.destination);
+    }
+    const air=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+    const samples=air.getChannelData(0);
+    for(let i=0;i<samples.length;i++) samples[i]=Math.random()*2-1;
+    const wave=ctx.createPeriodicWave(new Float32Array(8),
+      new Float32Array([0,1,.18,.31,.06,.10,.02,.034]));
+    return {ctx,output,air,wave,idle:0};
+  }
+  function whistle() {
+    const Audio=window.AudioContext || window.webkitAudioContext;
+    if(!Audio || paused || document.hidden) return null;
+    try {
+      if(!whistleBus) whistleBus=createWhistle(new Audio());
+      const bus=whistleBus;
+      const {ctx,output,air,wave}=bus;
+      clearTimeout(bus.idle);
+      ctx.resume().catch(() => {});
+      const now=ctx.currentTime;
+      const valve=ctx.createGain();
+      valve.gain.setValueAtTime(0,now);
+      valve.gain.linearRampToValueAtTime(1,now+.026);
+      valve.connect(output);
+      const hiss=ctx.createBufferSource();
+      hiss.buffer=air;
+      hiss.loop=true;
+      const steam=ctx.createBiquadFilter(), breath=ctx.createGain();
+      steam.type='bandpass';
+      steam.frequency.setValueAtTime(2450,now);
+      steam.frequency.exponentialRampToValueAtTime(1050,now+.21);
+      steam.Q.value=.69;
+      breath.gain.setValueAtTime(.22,now);
+      breath.gain.exponentialRampToValueAtTime(.081,now+.19);
+      hiss.connect(steam);
+      steam.connect(breath);
+      breath.connect(valve);
+      hiss.start(now,Math.random());
+      const flutter=ctx.createBiquadFilter(), variation=ctx.createGain();
+      flutter.frequency.value=26;
+      variation.gain.value=310;
+      hiss.connect(flutter);
+      flutter.connect(variation);
+      // Each pipe catches at a different pressure, then settles a little flat.
+      const pipes=[[245.1,.105],[294.6,.134],[369.2,.085],[442.8,.071],[490.8,.045]];
+      const voices=pipes.map(([hz,level],i)=>{
+        const osc=ctx.createOscillator(), amp=ctx.createGain();
+        const onset=now+.014+i*.012;
+        osc.setPeriodicWave(wave);
+        osc.frequency.setValueAtTime(hz*(.90+i*.009),onset);
+        osc.frequency.exponentialRampToValueAtTime(hz*1.007,onset+.092);
+        osc.frequency.setTargetAtTime(hz,onset+.092,.11);
+        variation.connect(osc.detune);
+        amp.gain.setValueAtTime(0,onset);
+        amp.gain.setTargetAtTime(level,onset,.031+i*.005);
+        osc.connect(amp);
+        amp.connect(valve);
+        osc.start(onset);
+        return osc;
+      });
+      return ()=>{
+        if(bus!==whistleBus) return;
+        if(ctx.state==='suspended') ctx.resume().catch(()=>{});
+        const end=Math.max(now+.29,ctx.currentTime);
+        valve.gain.setTargetAtTime(0,end,.059);
+        for(const osc of voices){
+          osc.detune.setTargetAtTime(-118,end,.109);
+          osc.stop(end+.45);
+        }
+        hiss.stop(end+.45);
+        bus.idle=setTimeout(silenceWhistle,1900);
+      };
+    } catch {
+      silenceWhistle();
+      return null;
+    }
+  }
+
+  const chimes = {
+    spring: [74, 78, 81, 88],
+    summer: [81, 76, 85, 88],
+    autumn: [69, 74, 78, 81],
+    winter: [86, 93, 90, 83]
+  };
+
+  function createEngine(ctx) {
+    const gain = (value, dest) => {
+      const g = ctx.createGain();
+      g.gain.value = value;
+      g.connect(dest);
+      return g;
+    };
+    const master = gain(0, ctx.destination);
+    const windVolume = gain(0, master);
+    const trainVolume = gain(0, master);
+
+    // Continuous noise through a low-pass filter, with very slow gusts.
+    // The filter runs across loop boundaries, so no crossfade is needed.
+    function loop(seconds, sample, output, channels = 1) {
+      const rate = 22050;
+      const source = ctx.createBufferSource();
+      const buffer = ctx.createBuffer(channels, Math.round(seconds * rate), rate);
+      for (let c = 0; c < channels; ++c) {
+        const data = buffer.getChannelData(c);
+        for (let i = 0; i < data.length; ++i) data[i] = sample(i / rate);
+      }
+      source.buffer = buffer;
+      source.loop = true;
+      source.connect(output);
+      source.start();
+      return source;
+    }
+    const noise = () => Math.random() * 2 - 1;
+    const breeze = gain(0.78, windVolume);
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 380;
+    low.Q.value = -3;
+    low.connect(breeze);
+    const air = loop(7.45, noise, low, 2).buffer;
+    const gust = ctx.createOscillator();
+    gust.frequency.value = 0.079;
+    gust.connect(gain(0.21, breeze.gain));
+    gust.start();
+
+    // Soft double impacts at the rail joints, over a rolling rumble.
+    const wheel = ctx.createBiquadFilter();
+    wheel.type = 'lowpass';
+    wheel.frequency.value = 1700;
+    wheel.Q.value = -4;
+    wheel.connect(trainVolume);
+    function impact(t) {
+      if (t < 0 || t > 0.24) return 0;
+      const body = Math.sin(2 * Math.PI * (152 - 155 * t) * t);
+      return (body * 0.26 + noise() * 0.90) * (1 - Math.exp(-t * 500)) * Math.exp(-t * 29);
+    }
+    const rail = loop(8 * 0.74, t => {
+      const phase = t % 0.74;
+      const accent = 0.75 + 0.17 * Math.cos(Math.floor(t / 0.74) * Math.PI / 2);
+      return noise() * 0.14 + accent * (impact(phase) + 0.78 * impact(phase - 0.145));
+    }, wheel);
+
+    // Gate sounds have their own fade so a muted crossing never replays on resume.
+    let effects = null;
+    function quietGate() {
+      if (effects) effects.gain.setTargetAtTime(0, ctx.currentTime, 0.012);
+      effects = null;
+    }
+    function crossing(season, burst) {
+      if (!enabled || paused || document.hidden || ctx.state !== 'running') return;
+      const pitches = chimes[season] || chimes.autumn;
+      const now = ctx.currentTime;
+      if (!burst) quietGate();
+      if (!effects) effects = gain(1, master);
+
+      // A rising ribbon of wind, followed at contact by a brief glassy hiss.
+      const airSource = ctx.createBufferSource();
+      airSource.buffer = air;
+      const sweep = ctx.createBiquadFilter();
+      sweep.type = 'bandpass';
+      sweep.Q.value = burst ? 0.82 : 1.3;
+      const peak = now + (burst ? 0.004 : 0.91);
+      const end = peak + (burst ? 0.19 : 0.14);
+      sweep.frequency.setValueAtTime(burst ? 4800 : 145, now);
+      sweep.frequency.exponentialRampToValueAtTime(burst ? 820 : 1350, end);
+      const rush = gain(0, effects);
+      rush.gain.setValueAtTime(0, now);
+      rush.gain.linearRampToValueAtTime(burst ? 0.12 : 0.145, peak);
+      rush.gain.exponentialRampToValueAtTime(0.0001, end);
+      airSource.connect(sweep);
+      sweep.connect(rush);
+      airSource.start(now, Math.random() * (air.duration - 1.1));
+      airSource.stop(end);
+      if (!burst) return;
+
+      // Four scattered glass strikes for the destination. The inharmonic
+      // edges die away quickly, leaving a soft, pitched reflection.
+      const reflections = ctx.createDelay(1);
+      reflections.delayTime.value = 0.236;
+      reflections.connect(gain(0.18, effects));
+      pitches.forEach((pitch, i) => {
+        const t = now + [0, 0.037, 0.117, 0.234][i];
+        const voice = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+        if (voice.pan) voice.pan.value = [-0.22, 0.48, -0.62, 0.23][i];
+        voice.connect(effects);
+        voice.connect(reflections);
+        for (const ratio of [1, 2.73, 4.12]) {
+          const osc = ctx.createOscillator();
+          osc.frequency.value = 440 * 2 ** ((pitch - 69) / 12) * ratio;
+          const tail = t + (ratio === 1 ? 1.6 + i * 0.14 : 0.39 / ratio);
+          const env = gain(0, voice);
+          env.gain.setValueAtTime(0, t);
+          env.gain.linearRampToValueAtTime(0.051 / (ratio * (1 + i * 0.24)), t + 0.003);
+          env.gain.exponentialRampToValueAtTime(0.00005, tail);
+          osc.connect(env);
+          osc.start(t);
+          osc.stop(tail);
+        }
+      });
+    }
+
+    return { ctx, windVolume, trainVolume, master, rail, crossing, quietGate, fade: 0 };
+  }
+
+  function mix() {
+    if (!engine) return;
+    const { ctx, windVolume, trainVolume, rail } = engine;
+    const now = ctx.currentTime;
+    windVolume.gain.setTargetAtTime(0.16 * Math.sqrt(wind), now, 0.32);
+    trainVolume.gain.setTargetAtTime(0.205 * Math.min(1, speed ** 0.55), now, 0.14);
+    rail.playbackRate.setTargetAtTime(Math.max(0.35, speed ** 0.75), now, 0.18);
+  }
+
+  function sync() {
+    if (paused || document.hidden) silenceWhistle();
+    if (!engine) return;
+    const e = engine;
+    const active = enabled && !paused && !document.hidden;
+    clearTimeout(e.fade);
+    e.master.gain.setTargetAtTime(active ? 0.84 : 0, e.ctx.currentTime, active ? 0.2 : 0.038);
+    if (active) {
+      if (e.ctx.state !== 'running') e.ctx.resume().catch(() => {});
+    } else {
+      e.quietGate();
+      e.fade = setTimeout(() => {
+        if (e !== engine) return;
+        if (enabled) e.ctx.suspend().catch(() => {});
+        else {
+          engine = null;
+          e.ctx.close().catch(() => {});
+        }
+      }, 300);
+    }
+  }
+
+  window.TrainAudio = {
+    whistle,
+    gate(season) { engine?.crossing(season, false); },
+    burst(season) { engine?.crossing(season, true); },
+    get enabled() { return enabled; },
+    enable() {
+      const Audio = window.AudioContext || window.webkitAudioContext;
+      if (!Audio) return false;
+      let ctx;
+      try {
+        ctx = engine?.ctx || new Audio();
+        if (!engine) engine = createEngine(ctx);
+        enabled = true;
+        mix();
+        sync();
+        return true;
+      } catch {
+        if (engine?.ctx === ctx) {
+          enabled = false;
+          sync();
+        } else if (ctx) ctx.close().catch(() => {});
+        return false;
+      }
+    },
+    disable() {
+      enabled = false;
+      sync();
+    },
+    update(settings) {
+      const before = paused;
+      if (typeof settings.paused === 'boolean') paused = settings.paused;
+      if (Number.isFinite(settings.speed)) speed = Math.max(0, Math.min(3, settings.speed));
+      if (Number.isFinite(settings.wind)) wind = Math.max(0, Math.min(2, settings.wind));
+      mix();
+      if (before !== paused) sync();
+    },
+  };
+  // A suspended audio context can wait for a gesture indefinitely. Keep the
+  // switch usable in the meantime and respect an explicit mute on later taps.
+  function unlock() {
+    if (enabled && !paused && !document.hidden && engine?.ctx.state !== 'running') sync();
+  }
+  for (const event of ['pointerup','keydown','click']) document.addEventListener(event,unlock,true);
+  document.addEventListener('visibilitychange', sync);
+})();
+
+</script>
+<script>
+// Low-cost landscape for browsers with unavailable or lost WebGL contexts.
+// Paths are periodic, measured in a 900-unit high viewport. The sky, distant
+// cloud banks, railway and foreground travel at different apparent speeds.
+(() => {
+  'use strict';
+
+  const period = 2304;
+  const half = period / 2;
+  let cached, grain, curtain;
+
+  // A low-resolution strip keeps the moving northern lights soft without
+  // requiring compositing filters or a gradient for every ray of the curtain.
+  function northernSky(ctx, w, h, time, amount) {
+    ctx.save();
+    ctx.fillStyle = '#effbff';
+    for (let i = 1; i < w * .14; i++) {
+      const x = w * (i * .618034 % 1), y = h * .48 * (i * .493213 % 1);
+      const r = i % 13 === 0 ? 2.1 : 1.1;
+      ctx.globalAlpha = amount * (.57 + .32 * Math.sin(time * .87 + 5.76 * i));
+      ctx.fillRect(x, y, r, r);
+      if (r > 2) {
+        ctx.fillRect(x + .6, y - 3, .9, 8);
+        ctx.fillRect(x - 2, y + .6, 6, .9);
+      }
+    }
+    if (!curtain) {
+      const tile = document.createElement('canvas');
+      tile.width = 320;
+      tile.height = 128;
+      const g = tile.getContext('2d');
+      const band = g.createLinearGradient(0, -1, 0, 0);
+      band.addColorStop(0, '#7d66ff00');
+      band.addColorStop(.43, '#428eed50');
+      band.addColorStop(.79, '#37edd9a4');
+      band.addColorStop(.9, '#81ffcbcf');
+      band.addColorStop(1, '#38cdff00');
+      curtain = {tile, g, band};
+    }
+    const {tile, g, band} = curtain;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, tile.width, tile.height);
+    g.fillStyle = band;
+    const t = time * .21;
+    for (let x = 0; x < tile.width; x++) {
+      const u = x / tile.width;
+      const a = u * 8.2 - t + .57 * Math.sin(14 * u + t);
+      const bottom = 67 + 18 * Math.sin(a) + 9 * Math.cos(2.2 * a - t)
+        + 3 * Math.sin(27 * u + 1.2 * Math.cos(4 * a));
+      const length = 71 + 17 * Math.sin(3 * a + t) + 6 * Math.sin(x * 2.12 + t);
+      g.setTransform(1, 0, 0, length, x, bottom);
+      g.globalAlpha = .54 + .2 * Math.sin(2 * a) + .08 * Math.cos(x * 1.61 + t + 1.3 * Math.cos(x));
+      g.fillRect(0, -1, 1, 1);
+    }
+    ctx.globalAlpha = .87 * amount;
+    ctx.globalCompositeOperation = 'screen';
+    ctx.drawImage(tile, 0, 0, w, h * .48);
+    ctx.restore();
+  }
+
+  function halo(ctx, x, y, r, color, alpha) {
+    const glow = ctx.createRadialGradient(x, y, 0, x, y, r);
+    glow.addColorStop(0, color);
+    glow.addColorStop(.4, color + '80');
+    glow.addColorStop(1, color + '00');
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = glow;
+    ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+    ctx.restore();
+  }
+
+  function sunlight(ctx, scene) {
+    const {sunX: x, discY: y, discRadius: r, colors: c, weights, height, time} = scene;
+    const [spring,summer,autumn,winter] = weights;
+    ctx.save();
+    ctx.translate(x, y);
+    if (summer) {
+      ctx.globalAlpha = summer;
+      const reach = height * .62;
+      const beam = ctx.createRadialGradient(0, 0, r, 0, 0, reach);
+      beam.addColorStop(0, '#fffdeb56');
+      beam.addColorStop(.47, '#fffdeb14');
+      beam.addColorStop(1, '#fffdeb00');
+      ctx.fillStyle = beam;
+      ctx.rotate(.14 * Math.sin(time * .29));
+      for (let i = 0; i < 19; i++) {
+        ctx.rotate(.33 + .06 * Math.sin(i * 2.1));
+        const radius = reach * (.015 + (i % 4) * .023);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-radius, reach);
+        ctx.lineTo(radius, reach);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+    if (winter) halo(ctx, x, y, r * 6.4, '#9acbff', .39 * winter);
+    if (spring) halo(ctx, x, y, r * 6.4, '#ffb087', .72 * spring);
+    if (summer+autumn) halo(ctx, x, y, r * 6.4, c[2], .72 * (summer+autumn));
+    halo(ctx, x, y, r * 2.7, c[3], .44);
+    ctx.fillStyle = c[3];
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function grainTexture(ctx) {
+    if (grain) return grain;
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 128;
+    const g = tile.getContext('2d');
+    const pixels = g.createImageData(128, 128);
+    let seed = 393;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = seed >>> 24;
+      pixels.data[i + 3] = 255;
+    }
+    g.putImageData(pixels, 0, 0);
+    return grain = ctx.createPattern(tile, 'repeat');
+  }
+
+  // Build each continuous path once. Independent displacements along x and y
+  // let the sunlit rims curl back on themselves as detail is turned up.
+  function makeBank(seed, roughness, detail, distant = false) {
+    function random() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 2147483648 - 1;
+    }
+    const count = period / 2;
+    const x = new Float32Array(count);
+    const y = new Float32Array(count);
+    for (let octave = 0; octave < 9; octave++) {
+      const n = 4 << octave;
+      const amp = roughness * Math.pow(0.64, octave) *
+        Math.min(1, Math.max(0, detail + 1 - octave));
+      if (amp <= 0) break;
+      const a = Float32Array.from({ length: n }, random);
+      const b = Float32Array.from({ length: n }, random);
+      for (let i = 0; i < count; i++) {
+        const t = i * n / count;
+        const j = t | 0, next = (j + 1) % n, u = t - j;
+        const f = u * u * (3 - 2 * u);
+        x[i] += (a[j] + (a[next] - a[j]) * f) * amp * (octave < 3 ? 0.52 : 1.28);
+        const h = b[j] + (b[next] - b[j]) * f;
+        y[i] += (h + (h * h - 0.33) * 0.37) * amp;
+      }
+    }
+    const p = new Path2D();
+    const start = x[0] - half;
+    p.moveTo(start, 12000);
+    for (let i = 0; i <= count; i++) {
+      const j = i % count, d = i * 2 - half;
+      let h = y[j];
+      if (distant) {
+        // Leave a valley of clear sky around the sun, with two tall,
+        // differently shaped cumulus towers framing the light.
+        const rise = 1 - Math.exp(-d * d / 161000);
+        h = h * (0.28 + rise * 0.92) - rise * 252
+          - 152 * Math.exp(-Math.pow((d + 409) / 107, 2))
+          - 119 * Math.exp(-Math.pow((d - 492) / 142, 2));
+      }
+      p.lineTo(d + x[j] + (i === count ? 1 : 0), h);
+    }
+    p.lineTo(start + period, 12000);
+    p.closePath();
+    return p;
+  }
+
+  function paths(detail) {
+    if (!cached || cached.detail !== detail) {
+      cached = {
+        detail,
+        high: makeBank(1137, 129, detail, true),
+        lit: makeBank(2098, 94, detail, true),
+        amber: makeBank(6357, 98, detail, true),
+        dusk: makeBank(554, 94, detail, true),
+        far: makeBank(876, 75, detail),
+        low: makeBank(286, 59, detail),
+        mist: makeBank(23, 61, detail),
+        near: makeBank(1479, 85, detail),
+        shade: makeBank(8743, 75, detail),
+        deep: makeBank(673, 86, detail)
+      };
+    }
+    return cached;
+  }
+
+  window.drawCloudFallback = function drawCloudFallback(ctx, scene) {
+    const { width: w, height, sunX: sx, discY, discRadius, railY: track,
+      weights, travel, drift, time, colors: c, params } = scene;
+    const [spring,summer,autumn,winter] = weights;
+    const shapes = paths(params.detail);
+    const intensity = params.clouds;
+    ctx.save();
+
+    function vertical(top, bottom, ...stops) {
+      const gradient = ctx.createLinearGradient(0, top, 0, bottom);
+      stops.forEach((color, i) => gradient.addColorStop(i / (stops.length - 1), color));
+      return gradient;
+    }
+    function bank(path, anchor, y, amplitude, fill, breadth = 1) {
+      ctx.save();
+      ctx.fillStyle = fill;
+      ctx.translate(0, y);
+      ctx.scale(breadth, amplitude);
+      anchor /= breadth;
+      let offset = anchor - Math.floor((anchor + half + 180) / period) * period;
+      ctx.translate(offset, 0);
+      for (; offset < w / breadth + half + 160; offset += period) {
+        ctx.fill(path);
+        ctx.translate(period, 0);
+      }
+      ctx.restore();
+    }
+
+    ctx.fillStyle = vertical(0, Math.max(discY * 2, track * .89), c[0], c[1], c[2]);
+    ctx.fillRect(0, 0, w, height);
+    if (winter) northernSky(ctx, w, height, time, winter);
+    sunlight(ctx, scene);
+    const shift = travel * 0.016 + drift * 0.34;
+    const center = sx - 42 * Math.sin(shift / 42);
+    const altitude = .42*spring + .36*summer + .39*autumn + .48*winter;
+    const level = Math.max(discY + discRadius + 23, track + height * (altitude - .716));
+    const rise = (.22 + .78 * intensity) * (.60*spring + .9*summer + .76*autumn + .43*winter)
+      * height / 900;
+    const breadth = Math.min(1, Math.max(.64, w / 1100)) * (1 - .16*summer + .24*winter);
+    bank(shapes.high, center, level, rise, c[4], breadth);
+    bank(shapes.high, center - 11, level + 18, rise, c[5], breadth);
+    bank(shapes.lit, center + 44, level + 69, rise, c[4], breadth);
+    bank(shapes.lit, center + 25, level + 79, rise, c[5], breadth);
+    bank(shapes.lit, center + 24, level + 121, rise, c[6], breadth);
+    bank(shapes.amber, center - 73, level + 126, rise, c[5], breadth);
+    bank(shapes.amber, center - 71, level + 161, rise, c[7], breadth);
+    bank(shapes.amber, center - 46, level + 193, rise, c[8], breadth);
+
+    const motion = travel * 0.14 + drift;
+    bank(shapes.dusk, center + 46, level + 82, rise * .61, c[6], breadth);
+    const shadow = vertical(-370, 256, c[6], c[7], c[8]);
+    bank(shapes.dusk, center + 33, level + 132, rise * .61, shadow, breadth);
+    bank(shapes.far, -motion * 0.54, track - 68, intensity, c[6]);
+    bank(shapes.far, -motion * 0.54 + 18, track - 43, intensity, c[5]);
+    bank(shapes.low, -motion, track + 2, intensity, c[4]);
+    bank(shapes.mist, -motion * 1.5, track + 48, intensity, vertical(-125, 180, c[5], c[9], c[10]));
+    halo(ctx, sx, discY, discRadius * 5.7, c[2], .18 - .06*winter);
+    ctx.drawImage(scene.railCanvas, 0, 0, w, height);
+
+    const near = -(travel * 1.18 + drift * 1.4);
+    const lift = Math.min(1.12, intensity);
+    bank(shapes.near, near, track + 119, lift, c[4]);
+    bank(shapes.near, near + 11, track + 141, lift, c[5]);
+    bank(shapes.shade, near * 1.06, track + 168, lift, c[9]);
+    bank(shapes.deep, near * 1.19, track + 210, lift, c[10]);
+    bank(shapes.deep, near * 1.19 + 43, track + 264, lift, c[11]);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = grainTexture(ctx);
+    ctx.globalAlpha = scene.grain * .054;
+    ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  };
+})();
+
+</script>
+<script>
+// The sky uses a periodically tiled noise atlas and a single full-frame pass.
+// Atlas channels hold soft lobes, granular edges, advection, and brush texture.
+(() => {
+  'use strict';
+  const SIZE = 512;
+  function buildWeather() {
+    let seed = 72947;
+    const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296;
+    const texels = new Uint8Array(SIZE * SIZE * 4);
+    const blend = (a, b, t) => a + (b - a) * t;
+    const fade = x => x * x * (3 - 2 * x);
+    const byte = x => Math.round(Math.max(0, Math.min(1, x)) * 255);
+    function octave(n) {
+      const grid = Float32Array.from({ length: n * n }, random);
+      const step = n / SIZE;
+      return (x, y) => {
+        const a = x * step, b = y * step;
+        const j = Math.floor(a), k = Math.floor(b);
+        const l = (j + 1) % n, v = (k + 1) % n;
+        const dx = fade(a - j), dy = fade(b - k);
+        return blend(blend(grid[k * n + j], grid[k * n + l], dx),
+                     blend(grid[v * n + j], grid[v * n + l], dx), dy);
+      };
+    }
+    // Round cumulus cells, distributed on a torus for seamless scrolling.
+    function bubbles(n) {
+      const cells = Float32Array.from({ length: n * n * 3 }, random);
+      const step = n / SIZE;
+      return (x, y) => {
+        let d = 5;
+        const a = x * step, b = y * step;
+        const j = Math.floor(a), k = Math.floor(b);
+        for (let py = k - 1; py <= k + 1; py++) {
+          for (let px = j - 1; px <= j + 1; px++) {
+            const i = (((py + n) % n) * n + (px + n) % n) * 3;
+            const dx = px + cells[i] - a, dy = py + cells[i+1] - b;
+            d = Math.min(d, dx * dx + dy * dy + cells[i+2] * 0.32);
+          }
+        }
+        return Math.sqrt(Math.max(0, 1 - d * 0.95));
+      };
+    }
+    const [soft, low, med, high, grit, grain] = [4, 9, 19, 41, 93, 202].map(octave);
+    const puff = bubbles(10), billow = bubbles(25);
+    let i = 0;
+    for (let y = 0; y < SIZE; y++) {
+      for (let x = 0; x < SIZE; x++) {
+        const l = low(x,y), m = med(x,y), h = high(x,y), f = grit(x,y), r = grain(x,y);
+        texels[i++] = byte(0.73 * puff(x,y) + 0.27*l - 0.18);
+        texels[i++] = byte(0.52 * billow(x,y) + 0.25*m + 0.16*h + 0.12*f + 0.08*r - 0.21);
+        texels[i++] = byte(soft(x,y) * 0.7 + 0.3 * l);
+        texels[i++] = byte(0.55 * m + 0.265 * h + 0.13 * f + 0.055 * r);
+      }
+    }
+    return texels;
+  }
+
+  const vertex = `
+    attribute vec2 point;
+    varying vec2 uv;
+    void main(){
+      uv=vec2(point.x,-point.y)*0.5+0.5;
+      gl_Position=vec4(point,0.,1.);
+    }`;
+
+  const fragment = `
+    precision highp float;
+    varying vec2 uv;
+    uniform sampler2D atlas,railway;
+    uniform vec2 extent, sun;
+    uniform vec2 body;
+    uniform vec4 seasons;
+    uniform float weatherIndex;
+    uniform vec3 c[12];
+    uniform float clock, drift, travel, strength, detail, track, engine;
+    uniform float grainAmount;
+    float sat(float a) { return clamp(a, 0., 1.); }
+    float sq(float x) {return x*x;}
+    float lobe(float a, float b, float x){return exp(-sq((x-a)/b));}
+    vec4 weather(vec2 v){return texture2D(atlas, v)-0.5;}
+    // Warp iso-lines with nested puff scales. Reducing detail removes scales
+    // successively, leaving only the long, rolling bands of the base field.
+    vec3 field(vec2 v, float seed){
+      vec2 q = v + vec2(.41, .77)*seed;
+      vec4 base = weather(q * 0.52 + vec2(0.0, clock*.0009));
+      vec2 w = q + .19*base.ba;
+      vec4 big = weather(w + vec2(-clock*.0014, 0.0));
+      vec4 mid = weather(q*2.17 + vec2(.19,.34) + .075*big.ab + .085*base.ra);
+      vec4 fine = weather(q*5.2 + vec2(.47,.03) + .1*mid.ra);
+      float n = (base.b + .36*big.b) * .94;
+      n += smoothstep(.0,3.,detail) * (big.r*.53 + mid.r*.29 + big.a*.31);
+      n += smoothstep(2.,5.8,detail) * (.165*mid.g + .137*fine.r + .18*mid.a);
+      n += smoothstep(4.5,8.,detail) * (.11*fine.g + .082*fine.a);
+      return vec3(n,(.62*big.r + .29*mid.r + .18*mid.a + .10*fine.g),base.a);
+    }
+    // Painterly light steps in the body of a cloud, with a hot, thin rim.
+    vec3 paint(float h, float b, vec3 rim, vec3 top, vec3 middle, vec3 shadow) {
+      float d = h - b*smoothstep(0.,.06,h)*smoothstep(.0,5.5,detail);
+      vec3 col=mix(top,middle,.50*smoothstep(.013,.11,d)+.5*smoothstep(.056,.059,d));
+      col=mix(col,shadow,.64*smoothstep(.133,.14,d)+.36*smoothstep(.1,.245,d));
+      col=mix(rim, col, .54*smoothstep(.001,.021,d)+.46*smoothstep(.009,.011,d));
+      return col;
+    }
+    float hash(vec2 v){
+      return fract(52.982 * fract(dot(v,vec2(.06711056,.00583715))));
+    }
+    vec3 aurora(vec2 p){
+      // Fine curtains hang from two slow, folded ribbons of light.
+      float x=p.x, t=clock*.14;
+      float curl=.073*sin(6.*x-t)+.052*sin(11.*x+t*.65)+.015*sin(27.*x-t+.8);
+      vec2 v=vec2(x*.95-t*.026,p.y*.065+t*.03);
+      vec4 wave=weather(v);
+      float fold=.26+curl+.08*wave.a;
+      float k=x+.10*p.y+.022*sin(x*14.+t*.6)+wave.a*.036;
+      float stria=weather(vec2(k*4.,v.y)).a+.46*weather(vec2(k*11.,v.y)).g;
+      float h=p.y-fold;
+      float haze=exp(-abs(h)*9.)*(1.-smoothstep(.0,.072,h));
+      float glow=exp(-abs(h)*24.)*(1.-smoothstep(-.01,.026,h));
+      float veil=exp(-abs(h+.081+.038*sin(x*17.+2.*t))*27.);
+      vec3 tint=mix(vec3(.06,.84,.71),vec3(.28,.49,.98),smoothstep(.18,.85,abs(sin(x*4.+t))));
+      return (tint*(.51*haze+.31*glow)+vec3(.41,.19,.65)*veil*.54)
+        *(.65+.74*stria+.25*sin(8.*x+t));
+    }
+    vec3 stars(vec2 p) {
+      vec2 q=p*68.;
+      vec2 id=floor(q);
+      float rnd=hash(id);
+      vec2 d=fract(q)-.16-.68*vec2(hash(id+7.),hash(id-61.));
+      float pulse=.76+.24*sin(clock*1.49+314.*rnd);
+      float star=1.-smoothstep(.02,.085,length(d));
+      return vec3(.78,.94,1.)*star*smoothstep(.91,.99,rnd)*pulse;
+    }
+    void main(){
+      vec2 p=uv*extent;
+      vec2 light=p-sun;
+      float x=light.x, y=light.y;
+      float spring=seasons.x, summer=seasons.y, autumn=seasons.z, winter=seasons.w;
+      vec2 ray=vec2(x,p.y-body.x);
+      float radius=body.y;
+      float r=length(ray);
+      float opening=lobe(0.,(.23+.06*summer)*extent.y,x);
+      float t=drift+.082*travel;
+      float f=smoothstep(0.,5.,detail);
+      float low=smoothstep(.0,.58,uv.y);
+      vec3 base=mix(c[0], c[1], min(1.,uv.y*(1.84+.85*autumn)));
+      vec3 col=base;
+      if(winter<1.){
+        float angle=atan(ray.y,ray.x);
+        float shafts=weather(vec2(angle*.28,clock*.002)).a+.5*weather(vec2(angle*.91,.76)).a;
+        float radial=.35-.14*summer;
+        col=mix(col,c[2],sat(.79*exp(-r/radial)+shafts*.25*exp(-r*4.)));
+        col+=vec3(1.,.87,.61)*(.27*exp(-r*11.)+.14*exp(-r*4.));
+        if(summer>0.){
+          col+=summer*vec3(.09,.14,.15)*pow(abs(cos(angle*6.)),48.)*exp(-r*8.);
+          float arc=length(vec2(x+.23*extent.y,uv.y*extent.y-.76*extent.y))/extent.y-.559;
+          col+=vec3(lobe(.008,.009,arc),lobe(.0,.008,arc),lobe(-.008,.009,arc))*.095*summer;
+        }
+      }
+      vec3 disc=vec3(1.,1.,.964);
+      if(winter>0.){
+        vec3 night=base+aurora(vec2(x,uv.y))+stars(p);
+        night+=vec3(.23,.51,.69)*(.56*exp(-r*10.)+.61*exp(-r*33.));
+        col=mix(col,night,winter);
+        vec2 moon=ray/radius;
+        float seas=weather(moon*.24+.45).a+.42*weather(moon*.69+.15).a;
+        vec3 moonlight=c[3]-vec3(.16,.10,.035)*smoothstep(.015,.09,seas);
+        moonlight+=vec3(.12,.1,.04)*(1.-smoothstep(-.76,.39,moon.x+moon.y));
+        disc=mix(disc,moonlight,winter);
+      }
+      col=mix(col,disc,1.-smoothstep(radius-.0009,radius+.0009,r));
+      // Pencil-thin high-altitude wisps and flecks.
+      vec4 wisps=weather(vec2(x*.62+t*.05, y*3.9)+.8);
+      vec4 streak=weather(vec2(x*.94+t*.09,y*13.7)+wisps.ba*.25);
+      float cloudlets=smoothstep(.27,.31,wisps.b+.4*wisps.a+.36*streak.g+.42*streak.r);
+      col=mix(col, mix(c[4],c[5],low), cloudlets*f*(.46-.35*winter));
+      // Distant cloud bank and thin streaks in front of it.
+      // Distinct silhouettes: spring mist, summer towers, glowing autumn
+      // banks, and a low winter shelf with room for the northern lights.
+      float tower=lobe(-.53,.18,x)+lobe(.45,.16,x);
+      float profile=dot(seasons,vec4(.044*tower-.023,.155*tower-.055,.015,-.135));
+      float gap=opening*(.175-.085*winter-.015*summer);
+      float offset=weatherIndex*.77-1.54;
+      float depth=(p.y-sun.y)/extent.y;
+      // Track cloud height relative to the bridge, even at extreme zoom.
+      float layer=uv.y-(track/extent.y-.2733)+profile*strength-gap;
+      float rough=dot(seasons,vec4(.81,1.13,1.,.69));
+      vec3 n=field(vec2((x+t*.105)*.69+offset, depth*.82),1.);
+      float farH = layer+.01+strength*(.179+.33*n.x*rough);
+      farH=mix(farH,min(farH,(ray.y-radius*.44)/extent.y),smoothstep(.66,1.,opening));
+      vec3 farCol=paint(farH,.24*n.y,c[3],c[4],mix(c[5],c[4],.28),mix(c[6],c[5],.49));
+      col=mix(col,farCol,smoothstep(-.001,.001,farH));
+      vec2 flow=vec2(t*.15,0.);
+      vec4 v=weather(vec2(x*1.14,y*10.)+flow+.19);
+      vec4 u=weather(vec2(x*.75,y*5.)+flow+.17);
+      float wisp=smoothstep(.245,.268,u.b*.95+v.b*.39+v.a*.17+v.g*.22);
+      col=mix(col, mix(c[4],c[5],sat(abs(x))),wisp*f*(.63-.45*winter)*smoothstep(-.245,-.04,y));
+      vec3 m=field(vec2((x+t*.255)*.88+offset,depth*1.08),2.3);
+      float h=layer-.013+strength*(.133+.32*m.x*rough);
+      h=mix(h,min(h,(ray.y-radius*.92)/extent.y),smoothstep(.63,1.,opening));
+      vec3 high=paint(h,.36*m.y, c[4],c[5],c[6],mix(c[7],c[8],.37));
+      high+=m.z*.046*f;
+      high=mix(high,c[6],.12+.23*autumn);
+      col=mix(col,high,smoothstep(-.001,.001,h));
+      vec3 b=field(vec2((x+t*.46)*1.49+offset,depth*1.68),4.9);
+      h=uv.y-track/extent.y+.245+min(profile*.52,.0)-gap*.48+strength*(.19*b.x*rough+.056);
+      vec3 red=paint(h,.215*b.y,c[5],c[6],mix(c[7],c[8],.30),mix(c[8],c[10],.29));
+      col=mix(col,red,smoothstep(-.001,.001,h));
+      if(winter<1.){
+        float halo=exp(-r*5.)+.27*exp(-r*14.);
+        col=mix(col,c[3],dot(seasons,vec4(.34,.28,.48,0.))*halo*smoothstep(radius,radius+.012,r));
+        col+=autumn*vec3(.26,.11,.005)*exp(-abs(x)*6.)*smoothstep(.0,.20,ray.y);
+      }
+      // The valley is a reservoir of diffused sunlight under the bridge.
+      float haze=smoothstep(.035,.337,y);
+      col=mix(col,mix(c[5],c[2],sin(1.6+light.x*3.)*.32+.4),haze*(.42-.20*winter));
+      vec3 valley=field(vec2((x+t*.84)*1.82,y*2.92),5.2);
+      h=p.y-track+.013 + strength*(valley.x*.151 + .022*cos(x*11.));
+      vec3 fog=paint(h,.133*valley.y,c[4],c[5],mix(c[7],c[9],.55),c[9]);
+      col=mix(col,fog,smoothstep(-.001,.001,h)*.76);
+      vec4 train=texture2D(railway,uv);
+      col=mix(col,train.rgb,train.a);
+      // Near clouds may mask the piers, but leave a window at the locomotive.
+      if(p.y>track-.24){
+        vec3 fore=field(vec2((x+travel*1.21+drift*.37)*1.02,(p.y-track)*1.66),7.8);
+        float atEngine=lobe(engine,.201,p.x);
+        float bank=p.y-track-.108+.053+strength*(.254*fore.x+.029*sin(x*8.+travel*9.));
+        bank-=atEngine*.072;
+        bank=mix(bank,min(bank,p.y-track-.024),smoothstep(.66,1.,atEngine));
+        vec3 front=paint(bank,.166*fore.y,c[5],mix(c[5],c[9],.32),c[9],c[10]);
+        front=mix(front,c[11],.43*smoothstep(.081,.286,bank));
+        col=mix(col,front,smoothstep(-.0013,.0013,bank));
+        vec3 last=field(vec2((x+travel*1.76+drift*.6)*1.49,p.y*2.29),8.4);
+        float edge = p.y-track-.25+strength*(last.x*.179+.021*cos(x*7.+travel*11.));
+        vec3 near=paint(edge,last.y*.16,c[9],c[10],mix(c[10],c[11],.5),c[11]);
+        col=mix(col,near,smoothstep(-.0018,.0018,edge));
+      }
+      float vgn=dot(uv-.5,uv-.5);
+      col *= 1.018-.32*vgn;
+      float grain = (hash(gl_FragCoord.xy)-.5)*grainAmount;
+      gl_FragColor=vec4(col+grain,1.);
+    }`;
+
+  function makeRenderer(canvas) {
+    const gl = canvas.getContext('webgl', {
+      alpha:false, antialias:false, depth:false, stencil:false, preserveDrawingBuffer:false
+    });
+    if(!gl) return null;
+    function shader(type, source) {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh,source);
+      gl.compileShader(sh);
+      if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(sh));
+      return sh;
+    }
+    const program=gl.createProgram();
+    gl.attachShader(program,shader(gl.VERTEX_SHADER,vertex));
+    gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fragment));
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);
+    const loc = {};
+    for(const key of ['extent','sun','clock','drift','travel','strength','detail','track','engine',
+      'c[0]','atlas','railway','grainAmount','body','seasons','weatherIndex']) {
+      loc[key]=gl.getUniformLocation(program,key);
+    }
+    const buffer=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,-1,3,3,-1]),gl.STATIC_DRAW);
+    const point=gl.getAttribLocation(program,'point');
+    gl.enableVertexAttribArray(point);
+    gl.vertexAttribPointer(point,2,gl.FLOAT,false,0,0);
+    function texture(i,name,wrapping) {
+      gl.activeTexture(gl.TEXTURE0+i);
+      gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S,wrapping);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T,wrapping);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+      gl.uniform1i(loc[name],i);
+    }
+    texture(0,'atlas',gl.REPEAT);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,SIZE,SIZE,0,gl.RGBA,gl.UNSIGNED_BYTE,buildWeather());
+    texture(1,'railway',gl.CLAMP_TO_EDGE);
+    return (s) => {
+      gl.viewport(0,0,canvas.width,canvas.height);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,s.railCanvas);
+      gl.uniform2f(loc.extent,s.width/900,s.height/900);
+      gl.uniform2f(loc.sun,s.sunX/900,s.sunY/900);
+      gl.uniform2f(loc.body,s.discY/900,s.discRadius/900);
+      gl.uniform4fv(loc.seasons,s.weights);
+      gl.uniform1f(loc.weatherIndex,s.weather);
+      gl.uniform1f(loc.track,s.railY/900);
+      gl.uniform1f(loc.engine,s.engineX/900);
+      gl.uniform1f(loc.clock,s.time);
+      gl.uniform1f(loc.travel,s.travel/900);
+      gl.uniform1f(loc.drift,s.drift/900);
+      gl.uniform1f(loc.strength,s.params.clouds);
+      gl.uniform1f(loc.detail,s.params.detail);
+      gl.uniform1f(loc.grainAmount,s.grain*.055);
+      gl.uniform3fv(loc['c[0]'],s.rgb);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+    };
+  }
+  window.makeSky=makeRenderer;
+})();
+
+</script>
+<script>
+// Seasonal details in the same projection as the train. Every position is a
+// function of the scene clocks, so a still frame can be rendered repeatedly.
+(() => {
+  'use strict';
+  const {sin, cos, PI, abs, min, max} = Math;
+  const turn = 2 * PI;
+  const clamp = n => min(1, max(0, n));
+  const wrap = (v, span) => v - Math.floor(v / span) * span;
+  const path = d => new Path2D(d);
+
+  const petal = path('M0 6C-4 3-6-4-1-6L0-4.6 1.2-6C6-4 4 2 0 6Z');
+  const fold = path('M0 6Q2-2 .1-4.6L1.2-6C6-4 4 2 0 6Z');
+  const maple = path(
+    'M0 6L-5 8-4 6-8 6-6 4-11 2-9 1-11-2-7-1-7-3-4 0' +
+    '-7-8-4-6-4-8-2-5-1-9 0-8 1-13 2-8 3-9 2-4 6-8 6-6 ' +
+    '9-7 6-3 7-3 4 1 8-2 8 0 12-1 10 2 11 3 6 4 8 6 4 6 5 8Z'
+  );
+  const veins = path('M-1 12Q0 10 0 5L1-10M0 5L-6-6M0 5L-9 0M0 5L7-5M0 5L9 1');
+  const leafColors = ['#a73728', '#ed5622', '#9e3030', '#ffb325', '#cb3b16', '#ffda62'];
+  const crystal = new Path2D();
+  for (let i = 0; i < 6; i++) {
+    const a = i * PI / 3;
+    const x = r => cos(a) * r, y = r => sin(a) * r;
+    crystal.moveTo(0, 0);
+    crystal.lineTo(x(8), y(8));
+    for (const side of [-1, 1]) {
+      crystal.moveTo(x(3.8), y(3.8));
+      crystal.lineTo(x(6) + side * y(2.1), y(6) - side * x(2.1));
+    }
+  }
+
+  function blossom(g) {
+    for (let i = 0; i < 5; i++) {
+      g.rotate(turn / 5);
+      g.translate(0, -5.4);
+      g.fillStyle = '#fff5ef';
+      g.fill(petal);
+      g.fillStyle = '#ffb3c6';
+      g.fill(fold);
+      g.translate(0, 5.4);
+    }
+    g.fillStyle = '#dc4c7d';
+    g.beginPath();
+    g.arc(0, 0, 2.7, 0, turn);
+    g.fill();
+    g.fillStyle = '#ffe1a5';
+    for (let i = 0; i < 5; i++) {
+      g.rotate(turn / 5);
+      g.fillRect(-.45, -3.3, .9, 1.9);
+    }
+  }
+
+  // Distribute small groups across the frame, then give each leaf a distinct
+  // distance from the camera, descent rate and tumbling axis.
+  let seed = 4319;
+  const random = () => (seed = Math.imul(1664525, seed) + 1013904223 >>> 0) / 4294967296;
+  const motes = Array.from({length: 430}, (_, i) => ({
+    x: (i * .75487766 + .12 * random()) % 1,
+    y: (i * .56984029 + .14 * random()) % 1,
+    z: i % 19 === 3 ? .96 : random(),
+    phase: turn * random(), speed: .78 + .44 * random(),
+    tint: Math.floor(leafColors.length * random())
+  }));
+  function airborne(g, s, season, opacity) {
+    const {width: w, height: h, drift, time: t, travel} = s;
+    const snow = season === 'winter', spring = season === 'spring';
+    const density = snow ? 255 : spring ? 78 : 33;
+    const count = min(motes.length, Math.ceil(density * max(.44, w * h / 1296000)));
+    const compact = .76 + .24 * clamp((w - 400) / 700);
+    const spanX = w + 60, spanY = h + 60;
+    const airflow = t * .57 + drift * .046;
+    g.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const {x, y, z, phase, speed, tint} = motes[i];
+      const depth = .13 + z * z * .87;
+      const a = phase + t * speed * (snow ? .75 : 1.52);
+      const fall = (snow ? 52 : spring ? 39 : 48) * depth * speed;
+      const gust = sin(airflow + y * 5.3) + .52 * cos(a * 1.2);
+      const dx = (travel * .63 + drift * 3.1) * depth * speed;
+      const px = wrap(x * spanX - dx + depth * (snow ? 17 : 39) * gust, spanX) - 30;
+      const py = wrap(y * spanY + t * fall + depth * (snow ? 5 : 18) * sin(a), spanY) - 30;
+      if (px < -26 || px > w + 26 || py < -26 || py > h + 26) continue;
+      const top = px < w * .32 || px > w * .76 ? .22 + .78 * clamp(py / h * 8 - .4) : 1;
+      const clear = clamp(Math.hypot((px - s.engineX + 27) / 100, (py - s.railY + 11) / 47));
+      g.globalAlpha = opacity * (.42 + .56 * z) * top * clear;
+      if (snow && i % 57 !== 3) {
+        const radius = (.46 + 1.89 * depth * depth) * compact;
+        g.globalAlpha *= .77 + .21 * sin(a);
+        g.fillStyle = i % 3 ? '#fffeff' : '#c1f5ff';
+        g.beginPath();
+        g.arc(px, py, radius, 0, turn);
+        g.fill();
+        continue;
+      }
+      g.save();
+      g.translate(px, py);
+      g.rotate(phase + .48 * a + .72 * sin(a + phase));
+      const size = compact * (.22 + depth * (snow ? .84 : spring ? 1.19 : 1.23));
+      const whole = spring && i % 19 === 3;
+      const tilt = snow || whole ? .86 + .14 * cos(a) : .13 + .87 * abs(cos(a * 1.26));
+      g.scale(size, size * tilt);
+      if (snow) {
+        g.strokeStyle = '#eefcff';
+        g.lineWidth = 1.12;
+        g.stroke(crystal);
+      } else if (whole) {
+        blossom(g);
+      } else if (spring) {
+        g.fillStyle = tint < 3 ? '#f06092' : '#fff8f2';
+        g.fill(petal);
+        g.fillStyle = tint < 3 ? '#ffb1c8' : '#ffc9d3';
+        g.fill(fold);
+      } else {
+        g.fillStyle = leafColors[tint];
+        g.fill(maple);
+        g.strokeStyle = '#ffdf8db8';
+        g.lineWidth = .59;
+        g.stroke(veins);
+      }
+      g.restore();
+    }
+    g.globalAlpha = 1;
+  }
+
+  // A loose echelon of geese in autumn. Swallows bank and flap much faster,
+  // while the pale summer birds spend most of the cycle gliding.
+  const geese = [[0,0,1],[-37,-12,.79],[-76,-29,.88],[-111,-31,.69],
+    [-154,-47,.71],[-45,15,.92],[-88,23,.8],[-126,44,.63]];
+  const swallows = [[0,0,1],[-60,24,.72],[-107,-16,.59],[65,-32,.54]];
+  const gulls = [[0,0,.89],[63,-24,.67],[126,-15,.54]];
+  function flock(g, {width: w, height: h, time: t}, season, opacity) {
+    const autumn = season === 'autumn', summer = season === 'summer';
+    const birds = autumn ? geese : summer ? gulls : swallows;
+    const scale = .63 + .47 * clamp((w - 390) / 800);
+    const x = w * ((summer ? .42 : autumn ? .36 : .31) + sin(t * .13) * .072);
+    const y = h * (summer ? .42 : autumn ? .245 : .3) + 18 * sin(t * .35);
+    g.save();
+    g.translate(x, y);
+    g.scale(scale, scale);
+    g.fillStyle = summer ? '#fffdf2' : autumn ? '#4e2632' : '#422c50';
+    birds.forEach(([bx, by, size], i) => {
+      const a = t * (summer ? 2.8 : autumn ? 4.9 : 8.4) + i * 3.7;
+      const beat = sin(a) * (summer ? 3 : autumn ? 6 : 7);
+      g.save();
+      g.globalAlpha = opacity * (.53 + size * .43);
+      g.translate(bx + 9 * sin(t * .61 + i), by + 5 * cos(t * .78 + i));
+      g.rotate(-.14 + .24 * sin(.62 * t + i * 1.7));
+      g.scale(size, size);
+      g.beginPath();
+      g.moveTo(-15, -5 + beat);
+      g.quadraticCurveTo(-6, -7 + beat * .71, 0, -.7);
+      g.quadraticCurveTo(6, -7 + beat * .53, 14, -6 + beat);
+      g.quadraticCurveTo(6, -5 + beat * .5, 1, 1.4);
+      if (autumn) {
+        g.lineTo(7, 1);
+        g.lineTo(9, 1.9);
+        g.lineTo(2, 2.4);
+        g.lineTo(-5, 1.8);
+      } else if (!summer) {
+        g.lineTo(-2, 6);
+        g.lineTo(-2, 3);
+        g.lineTo(-7, 6);
+        g.lineTo(-2, 1);
+      }
+      g.quadraticCurveTo(-7, -5 + beat * .7, -15, -5 + beat);
+      g.fill();
+      g.restore();
+    });
+    g.restore();
+  }
+
+  // Hand-painted swallow kite. The two paper wings share a bamboo frame.
+  const wing = [
+    ['#203650', path('M0-14Q16-23 61-12Q49-1 43 11Q19 0 8 12L26 41Q10 34 0 20Z')],
+    ['#ffe1a9', path('M4-12Q21-21 57-12Q47-4 42 7Q21 0 7 9L3 4Z')],
+    ['#e94831', path('M5-11Q21-20 54-12Q29-11 11 0Z')],
+    ['#137a89', path('M13 6Q24-9 51-10L42 5Q27-1 13 6Z')],
+    ['#f9bb45', path('M21 1Q31-7 47-8Q29-3 33 1Q29-2 21 1Z')],
+    ['#e54934', path('M3 11L7 13 22 37 6 25Z')],
+    ['#ffdc83', path('M6 18L17 32 8 24Z')]
+  ];
+  const breast = path('M0-29Q-12-29-9-12Q-11 7 0 21Q11 7 9-12Q12-29 0-29Z');
+  const bib = path('M-7-10Q0-4 7-10Q9 3 0 16Q-9 3-7-10Z');
+  function kite(g, s) {
+    const {width: w, height: h, time: t, travel, drift} = s;
+    const air = .81 * t + .07 * drift;
+    const scale = .68 + .34 * clamp((w - 390) / 800);
+    const x = w * (.215 + .032 * sin(air * .37)) + 10 * cos(.8 * air);
+    const y = h * .306 + 17 * sin(.65 * air) + 6 * sin(air * 1.36);
+    const tx = s.engineX - 102, ty = s.railY - 17;
+    g.save();
+    g.strokeStyle = 'rgba(255,252,220,.76)';
+    g.lineWidth = .95;
+    g.beginPath();
+    g.moveTo(tx, ty);
+    g.bezierCurveTo(tx - 32, ty - (ty - y) * .32, x + 19 * sin(air), y + (ty - y) * .46, x, y);
+    g.stroke();
+    g.translate(x, y);
+    g.rotate(-.21 + .16 * sin(.7 * air) + .05 * sin(2.35 * air));
+    g.scale(scale, scale * (.91 + .07 * sin(.79 * air)));
+    for (const side of [-1, 1]) {
+      g.save();
+      g.scale(side, 1);
+      const wave = air * 2.1 + .005 * travel + side * 1.3;
+      function ribbon(u, edge) {
+        const ripple = u * (16 * sin(8.2 * u - wave) + 6 * cos(14 * u - wave));
+        const across = ripple + edge * (2.08 - u) * (.76 + .23 * sin(9 * u - wave));
+        g.lineTo(24 + side * (across - 83 * u), 38 + 102 * u + across * .76);
+      }
+      g.beginPath();
+      for (let i = 0; i <= 28; i++) ribbon(i / 28, 1);
+      for (let i = 28; i >= 0; i--) ribbon(i / 28, -1);
+      g.fillStyle = side < 0 ? '#e14932' : '#ffac33';
+      g.fill();
+      for (const [color, shape] of wing) {
+        g.fillStyle = color;
+        g.fill(shape);
+      }
+      g.restore();
+    }
+    g.fillStyle = '#1c334d';
+    g.fill(breast);
+    g.fillStyle = '#fff3c9';
+    g.fill(bib);
+    for (const side of [-1, 1]) {
+      g.beginPath();
+      g.arc(4.5 * side, -21, 3.2, 0, turn);
+      g.fillStyle = '#f8de95';
+      g.fill();
+      g.beginPath();
+      g.arc(4.5 * side, -21, 1.8, 0, turn);
+      g.fillStyle = '#13243c';
+      g.fill();
+    }
+    g.fillStyle = '#e5422d';
+    g.beginPath();
+    g.arc(0, -12, 4.4, 0, turn);
+    g.fill();
+    g.restore();
+  }
+
+  const order = ['spring','summer','autumn','winter'];
+  window.drawAccents = function drawAccents(g, s) {
+    g.save();
+    s.weights.forEach((weight,i)=>{
+      if (!weight) return;
+      const season = order[i];
+      const visibility = clamp((weight-.28)/.65);
+      g.globalAlpha = visibility;
+      if (season === 'summer' && visibility) kite(g, s);
+      if (season !== 'winter' && visibility) flock(g, s, season, visibility);
+      if (season !== 'summer') airborne(g, s, season, weight);
+    });
+    g.restore();
+  };
+})();
+
+</script>
+<script>
+// A gate made of two elliptical rails of light. The incoming landscape is
+// rendered at the same camera position, so both tracks meet inside the lens.
+(() => {
+  'use strict';
+  const {sin,cos,PI,min,max,pow,abs,exp,sqrt} = Math;
+  const turn=2*PI, impact=.95, duration=2.65;
+  const unit=t=>max(0,min(1,t));
+  function ease(a,b,t){
+    const x=unit((t-a)/(b-a));
+    return x*x*(3-2*x);
+  }
+  let seed=739;
+  const random=()=> (seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296;
+  // These vertices stay attached to the membrane until its edge tears.
+  const rim=Array.from({length:96},(_,i)=>({
+    a:turn*(i+.5*random())/96, depth:random()-.5
+  }));
+  const debris=Array.from({length:142},(_,i)=>{
+    const a=turn*(i+random())/142;
+    return {a,dx:cos(a),dy:sin(a),speed:165+random()*555,spin:random()*10-5,
+      length:(i%8===0?65:29)*(random()+.36),thin:.11+random()*.44,
+      delay:random()*.105,z:random(),phase:turn*random()};
+  });
+  // A branching web of radial cracks with sparse cross-connections.
+  const cracks=new Path2D();
+  const tips=[];
+  for(let i=0;i<17;i++){
+    const a=turn*(i+random()*.79)/17;
+    cracks.moveTo(0,0);
+    const line=[];
+    for(let j=1;j<=9;j++){
+      const d=(j+random()*.47)*32, bend=(random()-.5)*.22;
+      const x=cos(a+bend)*d, y=sin(a+bend)*d;
+      line.push([x,y]);
+      cracks.lineTo(x,y);
+      if(j>1 && random()<.4){
+        const b=a+(random()>.5?.78:-.78);
+        cracks.lineTo(x+cos(b)*37,y+sin(b)*37);
+        cracks.lineTo(x+cos(b)*37+cos(a)*24,y+sin(b)*37+sin(a)*24);
+        cracks.moveTo(x,y);
+      }
+      if(i && j<6 && random()<.24){
+        cracks.lineTo(...tips[i-1][j-1]);
+        cracks.moveTo(x,y);
+      }
+    }
+    tips.push(line);
+  }
+  function travelBoost(t,w,h){
+    // As the camera catches up, advance the bridge by the same distance.
+    // This keeps the driving wheels rolling forward even at minimum speed.
+    const u=min(h/900,w/510,1.32);
+    return min(.116*w,171*u)*ease(1.54,duration,t)+128*u*ease(.22,2.4,t);
+  }
+  function pose(t,w,h,base,rail){
+    const u=min(h/900,w/510,1.32);
+    const gain=min(.116*w,171*u);
+    const run=v=>gain*ease(.06,1.54,v)*(1-ease(1.54,duration,v));
+    const advance=run(t), hit=base+run(impact), y=rail-14;
+    const dt=t-impact, open=ease(.025,.51,t);
+    const rx=61*u, ry=172*u;
+    const approach=min(.327*w,490*u,max(.092*w,w-hit-rx*1.81));
+    const x=hit+rx*.985+(dt<0?approach*(-dt/impact): -dt*min(.25*w,357*u));
+    return {t,dt,w,h,u,advance,hit,y,x,cy:y-32*u,rx,ry,open};
+  }
+  function aperture(p){
+    const {x,cy,rx,ry,w,h,dt,open}=p;
+    const lens=new Path2D();
+    if(dt<=0){
+      lens.ellipse(x,cy,rx*open,ry*open,0,0,turn);
+      return lens;
+    }
+    // Impact opens the far side first. The torn edge passes over the cars
+    // and releases the rest of the old sky in the slipstream.
+    const split=ease(0,.17,dt);
+    const right=ease(.008,.97,dt), left=ease(.15,1.49,dt);
+    const vert=ease(0,1.22,dt);
+    for(const {a,depth} of rim){
+      const dx=cos(a), dy=sin(a);
+      const dist=1+split*(depth*.155+.04*sin(a*7)+.052*cos(a*4));
+      const reach=dx>0 ? right*w*1.32 : left*w*.96;
+      lens.lineTo(x+dx*(rx+reach)*dist,cy+dy*(ry+vert*h*1.61)*dist);
+    }
+    lens.closePath();
+    return lens;
+  }
+  function flare(g,x,y,r,c,alpha){
+    if(alpha<=0 || r<=0) return;
+    const a=g.createRadialGradient(x,y,0,x,y,r);
+    a.addColorStop(0,'#ffffff');
+    a.addColorStop(.11,c);
+    a.addColorStop(.42,c+'5a');
+    a.addColorStop(1,c+'00');
+    g.globalAlpha=unit(alpha);
+    g.fillStyle=a;
+    g.fillRect(x-r,y-r,2*r,2*r);
+  }
+  function line(g,shape,tint,alpha,weight){
+    g.globalAlpha=unit(alpha);
+    g.lineWidth=weight;
+    g.strokeStyle=tint;
+    g.stroke(shape);
+  }
+  function gleam(g,x,y,length,waist,tint,opacity){
+    g.globalAlpha=unit(opacity);
+    g.fillStyle=tint;
+    g.beginPath();
+    g.moveTo(x-length,y);
+    g.quadraticCurveTo(x-waist*.04,y-1,x,y-waist);
+    g.quadraticCurveTo(x+waist*.04,y-1,x+length,y);
+    g.quadraticCurveTo(x+waist*.04,y+1,x,y+waist);
+    g.quadraticCurveTo(x-waist*.04,y+1,x-length,y);
+    g.fill();
+  }
+  function portal(g,p,tint){
+    const {x,cy,rx,ry,open,t,dt,u}=p;
+    const life=open*(1-ease(.05,.79,dt));
+    if(life<.001) return;
+    g.save();
+    g.translate(x,cy);
+    g.scale(u*open,u*open);
+    const a=rx/u, b=ry/u;
+    const ring=new Path2D();
+    ring.ellipse(0,0,a,b,0,0,turn);
+    // A refractive, nearly transparent pane with a dark bevel on its rim.
+    if(dt<.17){
+      const pane=g.createLinearGradient(-a,0,a,0);
+      for(const [pos,color] of [[0,'#fffef6'],[.12,tint+'77'],[.38,'#f4fffe30'],
+        [.5,'#ffffff65'],[.56,'#ffffff2b'],[.81,tint+'3a'],[1,'#fffbdf']]) pane.addColorStop(pos,color);
+      g.fillStyle=pane;
+      g.globalAlpha=life*(1-ease(0,.17,dt));
+      g.fill(ring);
+    }
+    line(g,ring,'#291a46',.5*life,9);
+    g.globalCompositeOperation='lighter';
+    for(const [width,alpha] of [[38,.08],[20,.16],[9,.32],[4,.82],[1.7,1]]){
+      line(g,ring,width<4?'#fffffa':tint,life*alpha,width);
+    }
+    for(let i=0;i<3;i++){
+      const dial=new Path2D();
+      const offset=i===0?-.08:i===1?.075:.155;
+      const angle=t*(i===1?-1.63:1.16)+i*.61;
+      for(let j=0;j<3;j++){
+        const start=angle+turn*j/3;
+        dial.moveTo(a*(1+offset)*cos(start),b*(1+offset)*sin(start));
+        dial.ellipse(0,0,a*(1+offset),b*(1+offset),0,start,start+1.57);
+      }
+      line(g,dial,i===2?tint:'#fffbe3',life*.86,i===2?1.1:1.7);
+    }
+    const ticks=new Path2D();
+    for(let i=0;i<88;i++){
+      const angle=i*turn/88+.43*t;
+      const dx=cos(angle),dy=sin(angle);
+      const d=(i%11===0 ? 15 : i%2===0 ? 5 : 2.7);
+      ticks.moveTo(dx*67,dy*187);
+      ticks.lineTo(dx*(67+d),dy*(187+d*1.16));
+    }
+    line(g,ticks,'#fff3c8',life*.86,1.1);
+    for(let i=0;i<8;i++){
+      const angle=i*PI/4+.43*t;
+      const sx=cos(angle)*75,sy=sin(angle)*198;
+      flare(g,sx,sy,i%2?16:28,tint,life*.67);
+      gleam(g,sx,sy,i%2?6:23,i%2?11:15,'#fffde5',life);
+    }
+    for(const bit of debris){
+      const d=(bit.phase/turn-1.24*t+3)%1;
+      const theta=bit.a+1.7*d;
+      const xx=cos(theta)*(a+120*d*d),yy=sin(theta)*(b+115*d*d);
+      g.globalAlpha=life*(1-d)*.94;
+      g.fillStyle=bit.z<.5?tint:'#fffcec';
+      g.fillRect(xx,yy,1+bit.z*2,1+bit.z);
+    }
+    g.restore();
+  }
+  function fracture(g,p,tint){
+    const {dt,u,hit,y}=p;
+    if(dt<0 || dt>.46) return;
+    const life=1-ease(.09,.46,dt);
+    g.save();
+    g.translate(hit,y);
+    g.scale(u,u);
+    g.beginPath();
+    g.arc(0,0,12+336*ease(0,.19,dt),0,turn);
+    g.clip();
+    line(g,cracks,'#191c47',.62*life,2.6);
+    g.globalCompositeOperation='lighter';
+    line(g,cracks,tint,life*.22,5);
+    line(g,cracks,'#fffef5',life*.92,1.25);
+    g.restore();
+  }
+  function burst(g,p,tint,sky){
+    const {dt,u,hit,y}=p;
+    if(dt<=0) return;
+    g.save();
+    g.translate(hit,y);
+    g.scale(u,u);
+    g.globalCompositeOperation='lighter';
+    const wave=1-ease(.08,.68,dt);
+    if(wave>0){
+      const echo=new Path2D();
+      const r=24+530*(1-exp(-2.9*dt));
+      echo.ellipse(0,0,r*.82,r,-.28,0,turn);
+      line(g,echo,tint,wave*.14,25);
+      line(g,echo,'#fffae2',wave*.68,2.3);
+      for(const b of debris){
+        const d=r*(.45+b.z*1.5);
+        const ray=new Path2D();
+        ray.moveTo(b.dx*d,b.dy*d);
+        ray.lineTo(b.dx*(d+b.length*2),b.dy*(d+b.length*2));
+        line(g,ray,b.z<.52?'#fff6cc':tint,wave*.71,b.z*1.8+.35);
+      }
+    }
+    g.globalCompositeOperation='source-over';
+    for(const b of debris){
+      const age=dt-b.delay;
+      if(age<0) continue;
+      let life=1-ease(.28+.26*b.z,.69+.91*b.z,age);
+      if(life<=0) continue;
+      // Perspective projection of tumbling, mirrored splinters.
+      const z=1/(1-min(.8,age*b.z*.67));
+      const r=(b.speed*age+17)*z;
+      const x=b.dx*r - 186*age*age, yy=b.dy*r+167*age*age;
+      if(b.dx>0) life*=.13+.87*ease(14,56,abs(yy));
+      if(x*u+hit<-190 || x*u+hit>p.w+190 || yy*u+y<-190 || yy*u+y>p.h+190) continue;
+      const spin=b.phase+b.spin*age*2;
+      const len=b.length*z*sqrt(life), width=b.thin*len;
+      const factor=cos(spin);
+      g.save();
+      g.translate(x,yy);
+      g.rotate(b.a+b.spin*age);
+      g.scale(1,factor);
+      const shard=new Path2D();
+      shard.moveTo(-len*.34,0);
+      shard.lineTo(.25*len,-width*.57);
+      shard.lineTo(len*.73,width*.13);
+      shard.lineTo(-.11*len,width*.48);
+      shard.closePath();
+      g.globalAlpha=life*.68;
+      g.fillStyle=factor>.2?tint:'#292749';
+      g.fill(shard);
+      if(len>18){
+        g.save();
+        g.clip(shard);
+        const slice=sky.width*.105;
+        g.globalAlpha=.79*life;
+        g.drawImage(sky,sky.width*(.06+.76*b.z),sky.height*(.05+.7*b.phase/turn),slice,slice,
+          -len,-len,len*2,len*2);
+        g.restore();
+      }
+      const face=new Path2D();
+      face.moveTo(-len*.34,0);
+      face.lineTo(len*.25,-width*.57);
+      face.lineTo(len*.73,width*.13);
+      g.globalAlpha=(.28+.67*pow(sin(spin),8))*life;
+      g.fillStyle='#ffffff';
+      g.fill(face);
+      line(g,shard,'#fffcf2',life*.96,1.1);
+      g.restore();
+    }
+    g.globalCompositeOperation='lighter';
+    const flash=1-ease(.02,.32,dt);
+    flare(g,0,0,200,tint,flash*.72);
+    gleam(g,0,0,495,14,'#ffffff',flash);
+    gleam(g,0,0,15,186,'#ffffff',flash*.87);
+    g.restore();
+  }
+  function draw(g,p,canvas,from,to,paint){
+    const {dt,w,h,u,hit,y,open}=p;
+    const tint=to.glow;
+    const lens=aperture(p);
+    g.save();
+    g.lineJoin='round';
+    if(dt>0 && dt<.33){
+      const shake=5.5*(1-ease(.0,.33,dt))*u;
+      g.translate(w/2+sin(dt*116)*shake,h/2+sin(dt*152)*shake);
+      g.scale(1+shake*2/min(w,h),1+shake*2/min(w,h));
+      g.translate(-w/2,-h/2);
+    }
+    if(dt<1.35){
+      paint(from);
+      g.drawImage(canvas,0,0,w,h);
+    }
+    paint(to);
+    if(dt<1.35){
+      g.save();
+      g.clip(lens);
+      g.drawImage(canvas,0,0,w,h);
+      g.restore();
+      if(dt>0){
+        const fade=1-ease(.73,1.31,dt);
+        line(g,lens,'#291548',.48*fade,5*u);
+        g.save();
+        g.globalCompositeOperation='lighter';
+        for(const [width,alpha] of [[45,.045],[24,.08],[12,.14],[6,.32]]){
+          line(g,lens,tint,alpha*fade,width*u);
+        }
+        line(g,lens,'#fffefa',.98*fade,1.85*u);
+        g.restore();
+      }
+    } else g.drawImage(canvas,0,0,w,h);
+    portal(g,p,tint);
+    if(dt<0){
+      g.save();
+      g.globalCompositeOperation='lighter';
+      const a=ease(-.49,0,dt)*open;
+      flare(g,p.x-p.rx,y,80*u,tint,a*.75);
+      gleam(g,p.x-p.rx,y,129*a*u,11*a*u,'#fff8df',a);
+      g.restore();
+    }
+    fracture(g,p,tint);
+    burst(g,p,tint,canvas);
+    g.restore();
+  }
+  window.Crossing={pose,draw,impact,duration,travelBoost};
+})();
+
+</script>
+<script>
+(() => {
+  'use strict';
+  const mix = (a,b,t) => a+(b-a)*t;
+  const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+  // Each sky has a matching set of inks for the bridge, lamps and steam.
+  function world(season,index,cn,en,sky,train,altitude,radius,glow) {
+    const colors=sky.split(' ').map(hex=>'#'+hex);
+    const rgb=new Float32Array(colors.flatMap(hex =>
+      hex.slice(1).match(/../g).map(channel=>parseInt(channel,16)/255)));
+    const [ink,edge,light,steam,steamShadow]=train.split(' ').map(hex=>'#'+hex);
+    const weights=[0,0,0,0];
+    weights[index]=1;
+    return {season,index,weights,cn,en,colors,rgb,paint:{ink,edge,light,steam,steamShadow},altitude,radius,glow};
+  }
+  const seasons={
+    spring:world('spring',0,'春','Spring',
+      '788ecc ffdad4 ffecc8 ffffed fff0eb ffd0d9 f997ae d97298 a270a1 e7a4bc 946b9d 493b74',
+      '382134 995971 ffe09a fffbf5 f7cfe0',.285,.051,'#ff9dbd'),
+    summer:world('summer',1,'夏','Summer',
+      '178f94 b2f5ce fff9b8 fffff2 ffffdd d1ffe7 93dda2 4aa871 1c785a 74c374 1b6954 103e3b',
+      '0b2727 45745a ffd579 fffff4 c5ece0',.213,.036,'#bcff72'),
+    autumn:world('autumn',2,'秋','Autumn',
+      '596eaa ffa771 ffd17b fffff1 ffe4ac ffb361 f67a38 e9472f 983542 ca7a5d 81435a 40263d',
+      '2e151c 984739 ffc174 fffdf2 fcd8b7',.313,.063,'#ffb45e'),
+    winter:world('winter',3,'冬','Winter',
+      '0a123a 527dc4 b3d9ff eefaff d5edff 99c9f6 607fd0 4653a3 2b3171 597ab3 304e86 131c44',
+      '10152c 526698 ffc064 effaff b5d5ff',.24,.048,'#87deff')
+  };
+  const route=Object.values(seasons);
+  const journeyDefaults={manual:'gate',loop:'off',stay:30};
+  const journey={...journeyDefaults};
+  let stayed=0;
+  // Interpolate the atmosphere in one scene. A single sun, rail bed and
+  // moving cloud field stay in place even when the destination changes.
+  function climate({from,to,elapsed,duration}){
+    const u=clamp(elapsed/duration,0,1), k=u*u*(3-2*u);
+    const blend=(a,b)=>mix(a,b,k);
+    const light=(a,b)=>Math.sqrt(blend(a*a,b*b));
+    const hex=x=>Math.round(x).toString(16).padStart(2,'0');
+    const weights=from.weights.map((w,i)=>blend(w,to.weights[i]));
+    const rgb=from.rgb.map((v,i)=>light(v,to.rgb[i]));
+    const colors=from.colors.map((_,i)=>'#'+hex(rgb[i*3]*255)+hex(rgb[i*3+1]*255)+hex(rgb[i*3+2]*255));
+    const paint={};
+    for(const key in from.paint){
+      paint[key]='#'+[1,3,5].map(i=>hex(light(
+        parseInt(from.paint[key].slice(i,i+2),16),parseInt(to.paint[key].slice(i,i+2),16)
+      ))).join('');
+    }
+    return {weights,rgb,colors,paint,altitude:blend(from.altitude,to.altitude),radius:blend(from.radius,to.radius)};
+  }
+  const defaults={speed:1,zoom:.75,height:0,clouds:1,detail:7,wind:1};
+  const grain=.48;
+  const params={...defaults};
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+  const stage=document.querySelector('#landscape');
+  let canvas=document.querySelector('#scene');
+  const overlay=document.querySelector('#crossing');
+  const glass=overlay.getContext('2d');
+  const railCanvas=document.createElement('canvas');
+  const rail=railCanvas.getContext('2d');
+  let render, fallback=false;
+  let time=0, travel=0, drift=0, paused=false, dirty=true;
+  let aspect=1, quality=1, last=0, avg=0, samples=0, resizePending=false;
+  // Only the offline recorder requests a fixed 4K drawing buffer.
+  const recording=window.trainRecording===true;
+  // Background hosts can cap work without changing the interactive edition.
+  const budget=window.trainRenderBudget;
+  let due=0,previousFps=0;
+  let current=seasons.autumn, destination=current, trip=null;
+  let weather=current.index;
+  const cab=document.querySelector('#cab');
+  const jets=[];
+
+  function useCanvas() {
+    const fresh=canvas.cloneNode(false);
+    canvas.replaceWith(fresh);
+    canvas=fresh;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    fallback=true;
+    render=s=>{
+      ctx.setTransform(canvas.width/s.width,0,0,canvas.height/s.height,0,0);
+      window.drawCloudFallback(ctx,s);
+    };
+    dirty=true;
+  }
+  function init() {
+    const surface=canvas;
+    function startGL(){
+      let next;
+      try { next=window.makeSky(surface); } catch(err) { console.warn(err); }
+      if(!next) {
+        if(!fallback) useCanvas();
+        return;
+      }
+      const restoring=surface!==canvas;
+      if(restoring) canvas.replaceWith(surface);
+      canvas=surface;
+      fallback=false;
+      render=next;
+      size();
+      if(restoring) draw();
+    }
+    surface.addEventListener('webglcontextlost',e=>{
+      e.preventDefault();
+      if(!fallback) useCanvas();
+      draw();
+    });
+    surface.addEventListener('webglcontextrestored',startGL);
+    startGL();
+  }
+  // Resizing an opaque drawing buffer clears it to black. Layout observers
+  // can run after the frame callback, so keep the old pixels until draw().
+  function queueResize(){
+    resizePending=true;
+    dirty=true;
+  }
+  function size() {
+    resizePending=false;
+    const w=stage.clientWidth, h=stage.clientHeight;
+    if(!w || !h) return;
+    // Canvas dimensions may round differently as render quality adapts.
+    aspect=w/h;
+    const pixels=recording ? 3840*2160 : (budget?.pixels || 2350000);
+    const scale=Math.min(window.devicePixelRatio||1,recording?4:2,Math.sqrt(pixels/(w*h)))*quality;
+    const width=Math.max(1,Math.round(w*scale)), height=Math.max(1,Math.round(h*scale));
+    for(const surface of [canvas,railCanvas]){
+      if(surface.width!==width) surface.width=width;
+      if(surface.height!==height) surface.height=height;
+    }
+    if(trip && !trip.smooth) sizeOverlay();
+    dirty=true;
+  }
+  function sizeOverlay(){
+    if(overlay.width!==canvas.width) overlay.width=canvas.width;
+    if(overlay.height!==canvas.height) overlay.height=canvas.height;
+  }
+  function draw() {
+    if(resizePending) size();
+    if(!render || !canvas.height || !canvas.width) return;
+    const height=900/params.zoom, width=height*aspect;
+    const railY=height*(.716+params.height);
+    const portrait=clamp((1.25-aspect)/.74,0,1);
+    // Anchor the nose just left of centre on phones. The gate can carry it past.
+    const baseX=width*(aspect<1 ? .48 : mix(.354,.61,portrait));
+    const gate=trip && !trip.smooth && Crossing.pose(trip.elapsed,width,height,baseX,railY);
+    const offset=gate ? gate.advance : 0;
+    const engineX=baseX+offset;
+    // Backgrounds have no interactive locomotive and hide the hit target.
+    if(!budget){
+      cab.style.left=(engineX-25)/width*100+'%';
+      cab.style.top=(railY-12)/height*100+'%';
+      cab.style.width='max(62px,'+76/width*100+'%)';
+      cab.style.height='max(46px,'+40/height*100+'%)';
+    }
+    const sunX=width*mix(.573,.59,portrait);
+    const sunY=railY-246;
+    const sx=canvas.width/width, sy=canvas.height/height;
+    function paint(world){
+      const s={...world,width,height,railY,engineX,sunX,sunY,params,grain,travel,
+        distance:travel+offset,drift,time,wind:params.wind,railCanvas,jets,
+        weather:gate && world===trip.to ? world.index : weather,
+        discY:height*(world.altitude+params.height*.34),
+        discRadius:world.radius*Math.min(height,width*1.32)};
+      rail.setTransform(1,0,0,1,0,0);
+      rail.clearRect(0,0,railCanvas.width,railCanvas.height);
+      rail.scale(sx,sy);
+      window.drawAccents(rail,s);
+      window.drawRailway(rail,s);
+      render(s);
+    }
+    if(gate){
+      glass.setTransform(sx,0,0,sy,0,0);
+      Crossing.draw(glass,gate,canvas,trip.from,trip.to,paint);
+    } else paint(trip ? climate(trip) : current);
+    dirty=false;
+    budget?.onDraw?.();
+  }
+  function begin(automatic=false,from=current){
+    const smooth=(automatic ? journey.loop : journey.manual)==='smooth';
+    const duration=smooth ? (automatic ? 10 : 3.6) : Crossing.duration;
+    trip={elapsed:0,from,to:destination,held:false,smooth,duration};
+    if(smooth) return;
+    sizeOverlay();
+    overlay.hidden=false;
+    TrainAudio.gate(trip.to.season);
+  }
+  function arrive(){
+    if(!trip.smooth){
+      weather=trip.to.index;
+      overlay.hidden=true;
+      overlay.width=overlay.height=1;
+    }
+    current=trip.to;
+    trip=null;
+    stayed=0;
+    dirty=true;
+    if(current!==destination) begin();
+  }
+  function select(key,automatic=false,instant=false){
+    if(!Object.prototype.hasOwnProperty.call(seasons,key) || (destination===seasons[key] && !(instant && trip))) return;
+    destination=seasons[key];
+    stayed=0;
+    dirty=true;
+    if(instant || reduced.matches){
+      current=destination;
+      weather=current.index;
+      trip=null;
+      overlay.hidden=true;
+      overlay.width=overlay.height=1;
+    } else if(!trip) begin(automatic);
+    else if(trip.smooth) begin(automatic,climate(trip));
+    else {
+      // The preview in an approaching gate can change. After impact, finish
+      // passing through the opening before starting the last requested trip.
+      if(trip.elapsed<Crossing.impact) {
+        if(destination===trip.from) {
+          trip=null;
+          overlay.hidden=true;
+          overlay.width=overlay.height=1;
+        } else trip.to=destination;
+      }
+      if(trip) trip.held=false;
+    }
+    window.dispatchEvent(new Event('seasonchange'));
+  }
+  function frame(stamp){
+    if(budget){
+      if(previousFps!==budget.fps){
+        // A deliberate lower cap is not evidence that the GPU needs fewer pixels.
+        previousFps=budget.fps;
+        avg=samples=0;
+        due=stamp;
+      }
+      const interval=1000/budget.fps;
+      if(!dirty && stamp<due-1){
+        requestAnimationFrame(frame);
+        return;
+      }
+      due=stamp+interval-clamp(stamp-due,0,interval*.5);
+    }
+    const dt=last?clamp((stamp-last)/1000,0,.1):0;
+    last=stamp;
+    if(!paused && !document.hidden){
+      time+=dt;
+      travel+=dt*100*params.speed;
+      drift+=dt*10*params.wind;
+      while(jets.length && time-jets[0].end>1.65) jets.shift();
+      if(!trip && journey.loop!=='off'){
+        stayed+=dt;
+        if(stayed>=journey.stay) select(route[(current.index+1)%route.length].season,true);
+      }
+      if(dt>0 && !recording && !fallback && (!trip || trip.smooth) && quality>.57){
+        avg+=dt; samples++;
+        if(samples>=48) {
+          const slow=budget ? Math.max(.036,1.35/budget.fps) : .036;
+          if(avg/samples>slow) {quality=Math.max(.56,quality*.81); queueResize();}
+          samples=avg=0;
+        }
+      }
+    }
+    if(trip && !trip.held && !document.hidden){
+      const before=trip.elapsed;
+      trip.elapsed+=dt;
+      if(!trip.smooth){
+        const h=900/params.zoom, w=h*aspect;
+        travel+=Crossing.travelBoost(trip.elapsed,w,h)-Crossing.travelBoost(before,w,h);
+        if(before<Crossing.impact && trip.elapsed>=Crossing.impact) TrainAudio.burst(trip.to.season);
+      }
+      if(trip.elapsed>=trip.duration) arrive();
+      dirty=true;
+    }
+    if((!budget || !document.hidden) && (!paused || dirty)) draw();
+    requestAnimationFrame(frame);
+  }
+  function capture(){
+    draw();
+    const still=document.createElement('canvas');
+    still.width=canvas.width; still.height=canvas.height;
+    still.getContext('2d').drawImage(overlay.hidden?canvas:overlay,0,0);
+    return still;
+  }
+  init(); if(fallback) size();
+  window.addEventListener('resize',queueResize);
+  if(window.ResizeObserver) new ResizeObserver(queueResize).observe(stage);
+  document.addEventListener('visibilitychange',()=>{last=0;});
+  window.express={
+    params,defaults,capture,seasons,select,journey,
+    configure(options){
+      Object.assign(journey,options);
+      if('loop' in options || 'stay' in options) stayed=0;
+    },
+    steam(on){
+      if(on){
+        if(!paused && !reduced.matches) jets.push({start:time,end:Infinity});
+      } else {
+        const jet=jets[jets.length-1];
+        if(jet && jet.end===Infinity) jet.end=Math.max(time,jet.start+.29);
+      }
+    },
+    get season(){return current.season;},
+    get destination(){return destination.season;},
+    get transitioning(){return !!trip;},
+    get paused(){return paused;},
+    pause(value){paused=value;if(trip)trip.held=value;dirty=true;},
+    update(){dirty=true;},
+    reset(){
+      Object.assign(params,defaults);
+      this.configure(journeyDefaults);
+      jets.length=0;
+      time=travel=drift=0;this.update();
+    }
+  };
+  requestAnimationFrame(frame);
+})();
+
+</script>
+<script>
+// One scene controller for a wallpaper, an isolated DSH frame and the theme picker.
+(() => {
+  const ride=window.express;
+  const motion=matchMedia('(prefers-reduced-motion: reduce)');
+  const budget=window.trainRenderBudget;
+  const bounds={speed:[0,3],zoom:[.5,1.45],height:[-.18,.13],clouds:[.1,1.55],detail:[0,8],wind:[0,2]};
+  let suspended=false, still=false;
+  const clamp=(n,min,max)=>Math.max(min,Math.min(n,max));
+  ride.configure({manual:'smooth',loop:'smooth',stay:60});
+
+  function pause(){
+    const paused=suspended || still || motion.matches || document.hidden;
+    ride.pause(paused);
+    TrainAudio.update({paused,speed:ride.params.speed,wind:ride.params.wind});
+  }
+  function apply(values){
+    if(!values || typeof values!=='object') return;
+    const journey={};
+    if(['smooth','gate'].includes(values.manual)) journey.manual=values.manual;
+    if(['off','smooth','gate'].includes(values.loop)) journey.loop=values.loop;
+    if(Number.isFinite(values.stay)) journey.stay=clamp(values.stay,15,600);
+    if(journey.loop===ride.journey.loop) delete journey.loop;
+    if(journey.stay===ride.journey.stay) delete journey.stay;
+    ride.configure(journey);
+    if(Number.isFinite(values.fps)) budget.fps=clamp(values.fps,5,60);
+    if(typeof values.paused==='boolean') still=values.paused;
+    for(const [key,[min,max]] of Object.entries(bounds)){
+      if(Number.isFinite(values[key])) ride.params[key]=clamp(values[key],min,max);
+    }
+    if(Object.hasOwn(ride.seasons,values.season) && values.season!==ride.destination){
+      // A paused host still needs to show the season the user chose.
+      ride.select(values.season,false,still || suspended || motion.matches || values.instant===true);
+    }
+    pause();
+    ride.update();
+  }
+  document.addEventListener('visibilitychange',pause);
+  motion.addEventListener('change',pause);
+  window.trainBackdrop={apply,suspend(value){suspended=!!value;pause();}};
+  pause();
+})();
+
+</script>
+<script>
+// The sandbox receives only numeric scene controls, never chat or file data.
+window.addEventListener('message',event=>{
+  if(event.source!==window.parent || event.data?.type!=='four-seasons/apply') return;
+  window.trainBackdrop.apply(event.data.options);
+});
+window.addEventListener('seasonchange',()=>{
+  window.parent.postMessage({type:'four-seasons/season',season:express.destination},'*');
+});
+
+</script>
+  <script>
+// 拾光追加：宿主通过 postMessage 控制音效（上游的 embedded.js 只管换季）。
+// 背景：车轮 + 风声 + 破壁穿越音效（TrainAudio.enable）；whistle = 按住鸣笛并喷汽。
+window.addEventListener('message',e=>{
+  if(e.source!==window.parent || e.data?.type!=='four-seasons/audio') return;
+  const {on,whistle}=e.data;
+  if(typeof on==='boolean') on ? TrainAudio.enable() : TrainAudio.disable();
+  if(typeof whistle==='boolean'){
+    express.steam(whistle);
+    if(whistle){ if(!window.shiguangWhistle) window.shiguangWhistle=TrainAudio.whistle(); }
+    else if(window.shiguangWhistle){ window.shiguangWhistle(); window.shiguangWhistle=null; }
+  }
+});
+</script>
+</body>
+</html>

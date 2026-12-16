@@ -180,13 +180,6 @@ export default function Nav() {
                   <stop offset="1" stopColor="#f472b6" />
                 </linearGradient>
               </defs>
-              <rect
-                width="64"
-                height="64"
-                rx="14"
-                fill="#0a0a16"
-                stroke="rgba(255,255,255,0.12)"
-              />
               <path
                 d="M40 12 a22 22 0 1 0 0 40 a17 17 0 1 1 0 -40 Z"
                 fill="url(#nav-moon)"

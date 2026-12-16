@@ -47,7 +47,6 @@ export const KEYS = {
 
   // ---- 本机偏好 ----
   focusPresets: { key: "aurora-focus-presets-v1", kind: "config", schema: 1 },
-  hero: { key: "aurora-hero-v1", kind: "config" },
   motion: { key: "aurora-motion-v1", kind: "config" },
   /** 接支付时升版本存票据/凭证（项目定位§2），当前仅本地布尔 */
   plus: { key: "aurora-plus-v1", kind: "config", schema: 1 },
