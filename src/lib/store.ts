@@ -34,17 +34,27 @@ export async function initStore(): Promise<void> {
     dataDir = await appDataDir();
     // 数据目录可能还不存在（首次运行），writeTextFile 不会自动建父目录
     await mkdir(dataDir, { recursive: true }).catch(() => {});
+    let text: string | null = null;
     try {
-      const text = await readTextFile(joinPath(dataDir, DATA_FILE));
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      if (parsed && typeof parsed === "object") {
-        for (const [k, v] of Object.entries(parsed)) {
-          if (typeof v === "string") mem.set(k, v);
-        }
-      }
+      text = await readTextFile(joinPath(dataDir, DATA_FILE));
     } catch {
-      // 数据文件不存在或损坏：把 webview 里残留的 aurora 数据搬进来（升级路径）
+      // 数据文件还不存在（首次运行）：把 webview 里残留的 aurora 数据搬进来（升级路径）
       migrateFromNative();
+    }
+    if (text !== null) {
+      try {
+        const parsed = JSON.parse(text) as Record<string, unknown>;
+        if (parsed && typeof parsed === "object") {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof v === "string") mem.set(k, v);
+          }
+        }
+      } catch {
+        // 数据文件损坏：原样另存一份，再从空数据（或 webview 残留）启动。
+        // 不这样做的话，启动后的第一次写盘就会用空数据覆盖掉唯一还能抢救的原始文件
+        await preserveCorruptFile(text);
+        migrateFromNative();
+      }
     }
     fileMode = true;
 
@@ -54,8 +64,17 @@ export async function initStore(): Promise<void> {
       if (document.visibilityState === "hidden") void flush();
     });
     try {
-      void getCurrentWindow().onCloseRequested(async () => {
+      void getCurrentWindow().onCloseRequested(async (e) => {
+        // 还有没落盘的改动（防抖窗口内，或正在写）：拦下关闭，写完再关。
+        // 不拦的话窗口先被销毁，最后 300ms 内的改动会丢
+        if (debounceTimer === null && saving === null) return;
+        e.preventDefault();
         await flush();
+        try {
+          await getCurrentWindow().destroy();
+        } catch {
+          /* 销毁失败就留给系统按正常流程关闭 */
+        }
       });
     } catch {
       /* 拿不到窗口句柄时靠 pagehide 兜底 */
@@ -65,6 +84,24 @@ export async function initStore(): Promise<void> {
     console.error("数据文件存储初始化失败，退回浏览器存储", e);
     fileMode = false;
   }
+}
+
+const p2 = (n: number) => String(n).padStart(2, "0");
+
+/** 把读不懂的数据文件原样另存（文件名带时间），提示晚一点发：启动时 toast 宿主还没挂载 */
+async function preserveCorruptFile(text: string) {
+  const d = new Date();
+  const name = `${DATA_FILE.replace(/\.json$/, "")}.corrupt-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}.json`;
+  console.error("数据文件损坏，已另存为", name);
+  try {
+    await writeTextFile(joinPath(dataDir, name), text, { create: true });
+  } catch (e) {
+    console.error("损坏的数据文件没能另存", e);
+  }
+  setTimeout(
+    () => toast("⚠️ 数据文件损坏，原文件已另存为 " + name + "。可从备份恢复记录"),
+    3000
+  );
 }
 
 function migrateFromNative() {

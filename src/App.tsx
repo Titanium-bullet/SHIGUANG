@@ -5,6 +5,7 @@ import BackupReminder from "./components/BackupReminder";
 import CommandPalette from "./components/CommandPalette";
 import Footer from "./components/Footer";
 import Nav from "./components/Nav";
+import ErrorBoundary from "./components/ErrorBoundary";
 import RestorePrompt from "./components/RestorePrompt";
 import ToastHost from "./components/ToastHost";
 import { HabitProvider } from "./lib/habits";
@@ -81,7 +82,9 @@ function Site() {
             exit={{ opacity: 0, y: -16 }}
             transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
           >
-            <Page />
+            <ErrorBoundary>
+              <Page />
+            </ErrorBoundary>
           </motion.main>
         </AnimatePresence>
         <Footer />

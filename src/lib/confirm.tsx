@@ -39,10 +39,26 @@ export default function ConfirmHost() {
     setState(null);
   };
 
+  // 弹窗开着时 Escape = 取消。确认框多用于「覆盖导入」这类不可逆操作，
+  // 默认焦点也放在「取消」上，误按回车不会直接执行
+  useEffect(() => {
+    if (!state) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      state.resolve(false);
+      setState(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [state]);
+
   return (
     <AnimatePresence>
       {state && (
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label="确认操作"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
@@ -62,13 +78,13 @@ export default function ConfirmHost() {
             <div className="mt-4 flex justify-end gap-2">
               <button
                 onClick={() => answer(false)}
+                autoFocus
                 className="h-8 rounded-xl bg-white/5 px-4 text-[11px] text-white/60 transition-colors hover:bg-white/10 hover:text-white"
               >
                 取消
               </button>
               <button
                 onClick={() => answer(true)}
-                autoFocus
                 className="h-8 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 px-4 text-[11px] font-medium text-black transition-all hover:opacity-90"
               >
                 确定导入

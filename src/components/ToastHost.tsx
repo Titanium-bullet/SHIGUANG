@@ -17,7 +17,10 @@ export default function ToastHost() {
   );
 
   return (
-    <div className="pointer-events-none fixed bottom-8 left-1/2 z-[100] flex -translate-x-1/2 flex-col items-center gap-2">
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-8 left-1/2 z-[100] flex -translate-x-1/2 flex-col items-center gap-2">
       <AnimatePresence>
         {items.map((t) => (
           <motion.div
