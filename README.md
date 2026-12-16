@@ -11,11 +11,7 @@
 
 访问地址：`https://titanium-bullet.github.io/SHIGUANG/`
 
-仓库推送到 `main` 后会自动构建并部署（`.github/workflows/pages.yml`）。**首次使用需要先在仓库里打开 Pages**：
-
-1. 进入仓库的 **Settings → Pages**；
-2. **Build and deployment → Source** 选 **GitHub Actions**；
-3. 等 Actions 里的 "Deploy to GitHub Pages" 跑完（一两分钟），之后就是上面的地址。
+推送到 `main` 后自动构建并部署（`.github/workflows/pages.yml`）。
 
 ### 数据存在哪里，为什么会「失忆」
 

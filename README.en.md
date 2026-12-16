@@ -13,11 +13,7 @@
 
 URL: `https://titanium-bullet.github.io/SHIGUANG/`
 
-Pushing to `main` builds and deploys automatically (`.github/workflows/pages.yml`). **Pages must be enabled once per repository:**
-
-1. Open the repository's **Settings → Pages**.
-2. Under **Build and deployment → Source**, choose **GitHub Actions**.
-3. Wait for the "Deploy to GitHub Pages" workflow to finish (a minute or two). The site is then served at the URL above.
+Pushing to `main` builds and deploys automatically (`.github/workflows/pages.yml`).
 
 ### Where the data lives, and why it can seem to "forget"
 
